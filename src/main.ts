@@ -1,0 +1,545 @@
+import './style.css';
+import { BUILD_RANGE, DIG_RANGE, INTERACT_RANGE } from '../shared/constants.ts';
+import { NODES, buildDef, itemName, toolTier } from '../shared/data.ts';
+import {
+  TILE_WATER,
+  type ClientMsg,
+  type StructureInfo,
+  type TickMsg,
+  type WelcomeMsg,
+} from '../shared/types.ts';
+import { Net } from './net.ts';
+import { Renderer } from './render.ts';
+import { ClientState } from './state.ts';
+import { UI, type GameRef, type PanelState } from './ui.ts';
+
+const TOKEN_KEY = 'colonia.token';
+const NAME_KEY = 'colonia.name';
+
+function getToken(): string {
+  let token = localStorage.getItem(TOKEN_KEY);
+  if (!token || !/^[a-z0-9-]{8,64}$/.test(token)) {
+    token = crypto.randomUUID();
+    localStorage.setItem(TOKEN_KEY, token);
+  }
+  return token;
+}
+
+function sanitizeRoom(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/[^a-z0-9-]/g, '')
+    .slice(0, 24);
+}
+
+class Game implements GameRef {
+  state = new ClientState();
+  net = new Net();
+  renderer: Renderer;
+  ui: UI;
+  placement: string | null = null;
+  digMode: 'dig' | 'fill' | null = null;
+  panel: PanelState | null = null;
+
+  private canvas: HTMLCanvasElement;
+  private tooltip = document.getElementById('tooltip') as HTMLElement;
+  private keys = new Set<string>();
+  private lastSent = { x: 0, y: 0 };
+  private moveSentAt = 0;
+  private mouse = { x: 0, y: 0 };
+  private joined = false;
+  private token = getToken();
+  private last = performance.now();
+  private touchPoints = new Map<number, { x: number; y: number }>();
+  private touchStart: { id: number; x: number; y: number; t: number } | null = null;
+  private pinch: { dist: number; zoom: number } | null = null;
+
+  constructor() {
+    this.canvas = document.getElementById('game') as HTMLCanvasElement;
+    this.renderer = new Renderer(this.canvas, this.state);
+    this.ui = new UI(this);
+
+    this.net.onWelcome = (m) => this.onWelcome(m);
+    this.net.onTick = (m) => this.onTick(m);
+    this.net.onChat = (m) => {
+      this.state.applyChat(m);
+      this.ui.chat(m.from, m.color, m.text, !m.from);
+    };
+    this.net.onToast = (text, kind) => {
+      const k = kind === 'good' || kind === 'bad' ? kind : 'info';
+      this.ui.toast(text, k);
+    };
+    this.net.onStatus = (s) => this.onStatus(s);
+
+    this.bindJoin();
+    this.bindInput();
+    this.loop();
+    console.info('%cColônia', 'color:#d9a441;font-weight:700', 'pronta. Boa colônia!');
+  }
+
+  // ---------- GameRef ----------
+
+  send(msg: ClientMsg): void {
+    this.net.send(msg);
+  }
+
+  setPlacement(kind: string | null): void {
+    this.placement = kind;
+    if (kind) this.digMode = null;
+    this.ui.applyPlacement();
+    this.renderer.ghost = null;
+    if (kind && this.renderer.hover) this.refreshGhost();
+  }
+
+  setDigMode(mode: 'dig' | 'fill' | null): void {
+    const next = this.digMode === mode ? null : mode;
+    this.digMode = next;
+    if (next) this.placement = null;
+    this.renderer.ghost = null;
+    this.ui.applyPlacement();
+    if (next === 'dig') this.toast('Modo cavar: toque no chão perto de você.', 'info');
+    else if (next === 'fill') this.toast('Modo aterrar: toque numa cova. Gasta 1 terra.', 'info');
+  }
+
+  setPanel(panel: PanelState | null): void {
+    this.digMode = null;
+    if (panel) this.setPlacement(null);
+    this.ui.applyPlacement();
+    this.panel = panel;
+    this.ui.renderPanel();
+  }
+
+  toast(text: string, kind: 'good' | 'bad' | 'info' = 'info'): void {
+    this.ui.toast(text, kind);
+  }
+
+  // ---------- conexão ----------
+
+  private bindJoin(): void {
+    const form = document.getElementById('join-form') as HTMLFormElement;
+    const nameInput = document.getElementById('join-name') as HTMLInputElement;
+    const roomInput = document.getElementById('join-room') as HTMLInputElement;
+    const savedName = localStorage.getItem(NAME_KEY);
+    if (savedName) nameInput.value = savedName;
+    const fromUrl = sanitizeRoom(new URLSearchParams(location.search).get('sala') ?? '');
+    if (fromUrl) roomInput.value = fromUrl;
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = (nameInput.value.trim() || 'Anônimo').slice(0, 16);
+      const room = sanitizeRoom(roomInput.value) || 'colonia';
+      localStorage.setItem(NAME_KEY, name);
+      history.replaceState(null, '', `?sala=${encodeURIComponent(room)}`);
+      this.token = getToken();
+      document.getElementById('join')?.classList.add('hidden');
+      document.getElementById('loading')?.classList.remove('hidden');
+      const err = document.getElementById('join-error');
+      if (err) err.textContent = '';
+      this.net.connect(room, name, this.token);
+    });
+
+    if (!savedName) nameInput.focus();
+  }
+
+  private onStatus(status: string): void {
+    this.ui.setConnection(status);
+    if (!this.joined && (status === 'offline' || status === 'reconectando')) {
+      document.getElementById('loading')?.classList.add('hidden');
+      document.getElementById('join')?.classList.remove('hidden');
+      const err = document.getElementById('join-error');
+      if (err) err.textContent = 'Servidor fora do ar. Rode "npm run dev" e tente de novo.';
+    }
+  }
+
+  private onWelcome(m: WelcomeMsg): void {
+    this.state.applyWelcome(m);
+    this.joined = true;
+    document.getElementById('join')?.classList.add('hidden');
+    document.getElementById('loading')?.classList.add('hidden');
+    this.ui.resetChat();
+    for (const c of m.chat) this.ui.chat(c.from, c.color, c.text, !c.from);
+    const you = this.state.you();
+    if (you) this.renderer.focus(you.x, you.y);
+    this.toast('Bem-vindo à colônia. O mapa é de todo mundo.', 'good');
+  }
+
+  private onTick(m: TickMsg): void {
+    this.state.applyTick(m);
+    if (this.panel?.kind === 'structure' && !this.state.structures.has(this.panel.sid)) {
+      this.setPanel(null);
+    }
+    this.refreshGhost();
+  }
+
+  // ---------- entrada ----------
+
+  private bindInput(): void {
+    window.addEventListener('keydown', (e) => {
+      if (!this.joined) return;
+      if (this.ui.chatFocused()) return;
+      const k = e.key.toLowerCase();
+      if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
+        this.keys.add(k);
+        e.preventDefault();
+        return;
+      }
+      if (k === 'c') {
+        this.setPanel(this.panel?.kind === 'craft' ? null : { kind: 'craft' });
+        this.setPlacement(null);
+      } else if (k === 'b') {
+        this.setPanel(this.panel?.kind === 'build' ? null : { kind: 'build' });
+        this.setPlacement(null);
+      } else if (k === 'e') {
+        this.setDigMode('dig');
+      } else if (k === 'r') {
+        this.setDigMode('fill');
+      } else if (k === 'escape') {
+        if (!document.getElementById('help')?.classList.contains('hidden')) this.ui.toggleHelp(false);
+        else if (this.digMode) this.setDigMode(null);
+        else if (this.placement) this.setPlacement(null);
+        else if (this.panel) this.setPanel(null);
+      } else if (k === 'h' || k === '?') {
+        this.ui.toggleHelp();
+      } else if (k === 'enter') {
+        e.preventDefault();
+        this.ui.focusChat();
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      this.keys.delete(e.key.toLowerCase());
+    });
+
+    window.addEventListener('blur', () => {
+      this.keys.clear();
+      if (this.joined && (this.lastSent.x !== 0 || this.lastSent.y !== 0)) {
+        this.lastSent = { x: 0, y: 0 };
+        this.send({ t: 'move', dx: 0, dy: 0 });
+      }
+    });
+
+    this.canvas.addEventListener('mousemove', (e) => {
+      const rect = this.canvas.getBoundingClientRect();
+      this.mouse = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+      if (!this.joined) return;
+      this.renderer.hover = this.renderer.screenToTile(this.mouse.x, this.mouse.y);
+      this.refreshGhost();
+      this.updateTooltip();
+    });
+
+    this.canvas.addEventListener('mouseleave', () => {
+      this.renderer.hover = null;
+      this.renderer.ghost = null;
+      this.tooltip.classList.add('hidden');
+    });
+
+    this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    this.canvas.addEventListener('pointerdown', (e) => {
+      if (!this.joined) return;
+      if (e.pointerType === 'touch') {
+        e.preventDefault();
+        this.touchPoints.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        try {
+          this.canvas.setPointerCapture(e.pointerId);
+        } catch {
+          /* alguns navegadores antigos não suportam captura */
+        }
+        if (this.touchPoints.size >= 2) {
+          this.touchStart = null;
+          const pts = [...this.touchPoints.values()];
+          this.pinch = {
+            dist: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y),
+            zoom: this.renderer.camera.zoom,
+          };
+        } else {
+          this.touchStart = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() };
+        }
+        return;
+      }
+      if (e.button === 2) {
+        this.gotoAt(e.clientX, e.clientY);
+        return;
+      }
+      if (e.button !== 0) return;
+      this.pointerAction(e.clientX, e.clientY);
+    });
+
+    this.canvas.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'touch') return;
+      if (!this.touchPoints.has(e.pointerId)) return;
+      this.touchPoints.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (this.touchPoints.size >= 2 && this.pinch) {
+        const pts = [...this.touchPoints.values()];
+        const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        if (this.pinch.dist > 8) {
+          const zoom = this.pinch.zoom * (dist / this.pinch.dist);
+          this.renderer.camera.zoom = Math.max(0.7, Math.min(1.9, zoom));
+        }
+        e.preventDefault();
+      }
+    });
+
+    const endTouch = (e: PointerEvent): void => {
+      if (e.pointerType !== 'touch') return;
+      const wasPinch = !!this.pinch;
+      const start = this.touchStart;
+      this.touchPoints.delete(e.pointerId);
+      if (this.touchPoints.size < 2) this.pinch = null;
+      this.touchStart = null;
+      if (wasPinch) return;
+      if (!start || start.id !== e.pointerId) return;
+      const moved = Math.hypot(e.clientX - start.x, e.clientY - start.y);
+      if (moved < 14 && performance.now() - start.t < 550) this.pointerAction(e.clientX, e.clientY);
+    };
+    this.canvas.addEventListener('pointerup', endTouch);
+    this.canvas.addEventListener('pointercancel', (e) => {
+      this.touchPoints.delete(e.pointerId);
+      this.touchStart = null;
+      this.pinch = null;
+    });
+
+    this.canvas.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        this.renderer.zoomBy(-e.deltaY * 0.0013);
+      },
+      { passive: false },
+    );
+  }
+
+  private pointerAction(clientX: number, clientY: number): void {
+    const tile = this.tileAtClient(clientX, clientY);
+    if (!tile) return;
+    if (this.placement) {
+      this.tryBuild(tile.x, tile.y);
+      return;
+    }
+    if (this.digMode) {
+      this.tryTerrain(tile.x, tile.y);
+      return;
+    }
+    const node = this.state.nodeAt(tile.x, tile.y);
+    if (node) {
+      this.send({ t: 'gather', nodeId: node.id });
+      return;
+    }
+    const st = this.state.structureAt(tile.x, tile.y);
+    if (st) {
+      this.tryOpen(st);
+      return;
+    }
+    this.send({ t: 'goto', x: tile.x + 0.5, y: tile.y + 0.5 });
+  }
+
+  /** Cavar ou aterrar: perto, manda a ação; longe, anda até lá. */
+  private tryTerrain(tx: number, ty: number): void {
+    const you = this.state.you();
+    if (!you) return;
+    const tile = this.state.tiles[ty * this.state.w + tx];
+    if (tile === TILE_WATER) {
+      this.toast('Não dá para mexer no chão da água.', 'bad');
+      return;
+    }
+    if (Math.hypot(tx + 0.5 - you.x, ty + 0.5 - you.y) > DIG_RANGE) {
+      this.toast('Chegue perto do chão. Andando até lá — toque de novo para cavar.');
+      this.send({ t: 'goto', x: tx + 0.5, y: ty + 0.5 });
+      return;
+    }
+    this.send({ t: this.digMode === 'fill' ? 'fill' : 'dig', x: tx, y: ty });
+  }
+
+  private gotoAt(clientX: number, clientY: number): void {
+    const tile = this.tileAtClient(clientX, clientY);
+    if (tile) this.send({ t: 'goto', x: tile.x + 0.5, y: tile.y + 0.5 });
+  }
+
+  private tileAtClient(clientX: number, clientY: number): { x: number; y: number } | null {
+    const rect = this.canvas.getBoundingClientRect();
+    const tile = this.renderer.screenToTile(clientX - rect.left, clientY - rect.top);
+    if (tile.x < 0 || tile.y < 0 || tile.x >= this.state.w || tile.y >= this.state.h) return null;
+    return tile;
+  }
+
+  private tryBuild(tx: number, ty: number): void {
+    if (!this.placement) return;
+    const def = buildDef(this.placement);
+    if (!def) return;
+    if (!this.canPlace(this.placement, tx, ty)) {
+      this.toast(`Não dá para construir ${def.name} aí agora.`, 'bad');
+      return;
+    }
+    this.send({ t: 'build', kind: this.placement, x: tx, y: ty });
+  }
+
+  private tryOpen(st: StructureInfo): void {
+    const you = this.state.you();
+    if (!you) return;
+    const cx = st.x + 0.5;
+    const cy = st.y + 0.5;
+    if (Math.hypot(cx - you.x, cy - you.y) > INTERACT_RANGE + 0.7) {
+      const dx = you.x - cx;
+      const dy = you.y - cy;
+      const len = Math.hypot(dx, dy) || 1;
+      this.send({ t: 'goto', x: cx + (dx / len) * 1.5, y: cy + (dy / len) * 1.5 });
+      this.toast('Andando até a estrutura…');
+      return;
+    }
+    this.setPanel({ kind: 'structure', sid: st.id });
+  }
+
+  private canPlace(kind: string, tx: number, ty: number): boolean {
+    const def = buildDef(kind);
+    const you = this.state.you();
+    if (!def || !you) return false;
+    if (def.requires && !def.requires.every((d) => this.state.hasTech(d))) return false;
+    if (!Object.entries(def.cost).every(([id, n]) => (this.state.inv[id] ?? 0) >= n)) return false;
+    if (Math.hypot(tx + 0.5 - you.x, ty + 0.5 - you.y) > BUILD_RANGE) return false;
+    const tile = this.state.tiles[ty * this.state.w + tx];
+    if (tile === undefined || tile === TILE_WATER) return false;
+    if (this.state.structureAt(tx, ty)) return false;
+    const node = this.state.nodeAt(tx, ty);
+    if (node && !node.gone) return false;
+    return true;
+  }
+
+  private refreshGhost(): void {
+    if (!this.placement) {
+      this.renderer.ghost = null;
+      return;
+    }
+    const t = this.renderer.hover;
+    if (!t) {
+      this.renderer.ghost = null;
+      return;
+    }
+    this.renderer.ghost = {
+      kind: this.placement,
+      x: t.x,
+      y: t.y,
+      valid: this.canPlace(this.placement, t.x, t.y),
+    };
+  }
+
+  // ---------- tooltip ----------
+
+  private updateTooltip(): void {
+    const el = this.tooltip;
+    const tile = this.renderer.hover;
+    if (!tile || this.placement || this.digMode || this.ui.chatFocused()) {
+      el.classList.add('hidden');
+      return;
+    }
+    const node = this.state.nodeAt(tile.x, tile.y);
+    const st = this.state.structureAt(tile.x, tile.y);
+    if (!node && !st) {
+      el.classList.add('hidden');
+      return;
+    }
+    el.innerHTML = '';
+    if (node) {
+      const def = NODES[node.type];
+      if (!def) {
+        el.classList.add('hidden');
+        return;
+      }
+      const tier = def.tool ? toolTier(this.state.inv, def.tool) : 0;
+      const locked = !!def.tool && tier < def.tier;
+      const title = document.createElement('div');
+      title.className = 'tt-title';
+      title.textContent = def.name;
+      el.append(title);
+      const sub = document.createElement('div');
+      sub.className = locked ? 'tt-bad' : 'tt-sub';
+      sub.textContent = node.gone
+        ? `Volta a crescer em ${Math.max(0, Math.ceil((node.regrowAt - Date.now()) / 1000))}s`
+        : locked
+          ? `Precisa de ${toolName(def.tool!, def.tier)}`
+          : 'Clique para coletar';
+      el.append(sub);
+      const yields = document.createElement('div');
+      yields.className = 'tt-good';
+      yields.textContent = def.yields.map((y) => `+${y.count} ${itemName(y.item)}`).join(' · ');
+      el.append(yields);
+    } else if (st) {
+      const def = buildDef(st.kind);
+      const title = document.createElement('div');
+      title.className = 'tt-title';
+      title.textContent = def?.name ?? st.kind;
+      el.append(title);
+      const you = this.state.you();
+      const far = you ? Math.hypot(st.x + 0.5 - you.x, st.y + 0.5 - you.y) > INTERACT_RANGE + 0.7 : false;
+      const sub = document.createElement('div');
+      sub.className = far ? 'tt-sub' : 'tt-good';
+      sub.textContent = far ? 'Ande até aqui para usar' : 'Clique para abrir';
+      el.append(sub);
+      if (st.furnace) {
+        const info = document.createElement('div');
+        info.className = 'tt-sub';
+        info.textContent =
+          st.furnace.progress > 0
+            ? 'Forno aceso, fundindo.'
+            : st.furnace.input && st.furnace.fuel
+              ? 'Forno pronto para acender.'
+              : 'Forno vazio.';
+        el.append(info);
+      }
+      if (st.items) {
+        const total = Object.values(st.items).reduce((a, b) => a + b, 0);
+        const info = document.createElement('div');
+        info.className = 'tt-sub';
+        info.textContent = `${total} itens guardados`;
+        el.append(info);
+      }
+    }
+    el.classList.remove('hidden');
+    const maxX = window.innerWidth - 250;
+    const maxY = window.innerHeight - 120;
+    el.style.left = `${Math.min(maxX, this.mouse.x + 20)}px`;
+    el.style.top = `${Math.min(maxY, this.mouse.y + 16)}px`;
+  }
+
+  // ---------- loop ----------
+
+  private loop = (): void => {
+    const now = performance.now();
+    const dt = Math.min(0.05, (now - this.last) / 1000);
+    this.last = now;
+    this.renderer.draw(dt);
+    if (this.joined) {
+      this.ui.sync(now);
+      this.tickMove(now);
+    }
+    requestAnimationFrame(this.loop);
+  };
+
+  private tickMove(now: number): void {
+    let x = 0;
+    let y = 0;
+    if (this.keys.has('w') || this.keys.has('arrowup')) y -= 1;
+    if (this.keys.has('s') || this.keys.has('arrowdown')) y += 1;
+    if (this.keys.has('a') || this.keys.has('arrowleft')) x -= 1;
+    if (this.keys.has('d') || this.keys.has('arrowright')) x += 1;
+    const len = Math.hypot(x, y);
+    if (len > 0) {
+      x /= len;
+      y /= len;
+    }
+    if (x === this.lastSent.x && y === this.lastSent.y) return;
+    if (now - this.moveSentAt < 60) return;
+    this.moveSentAt = now;
+    this.lastSent = { x, y };
+    this.send({ t: 'move', dx: x, dy: y });
+  }
+}
+
+function toolName(kind: 'axe' | 'pickaxe', tier: number): string {
+  return kind === 'axe'
+    ? ['mãos', 'machadinha', 'machado de cobre', 'machado de bronze'][Math.min(3, tier)]
+    : ['mãos', 'picareta de pedra', 'picareta de cobre', 'picareta de bronze'][Math.min(3, tier)];
+}
+
+// Inicializa depois que o DOM está pronto (o script é module, executado após o parse).
+new Game();
+

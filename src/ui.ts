@@ -1,0 +1,694 @@
+/** Interface em HTML/CSS por cima do canvas. */
+import {
+  BUILDS,
+  DISCOVERIES,
+  ERAS,
+  FUELS,
+  ITEMS,
+  NODES,
+  RECIPES,
+  SMELTS,
+  buildDef,
+  formatCost,
+  itemName,
+} from '../shared/data.ts';
+import type { ClientMsg, StructureInfo } from '../shared/types.ts';
+import {
+  TILE_FOREST,
+  TILE_GRASS,
+  TILE_HILL,
+  TILE_ROCK,
+  TILE_SAND,
+  TILE_WATER,
+} from '../shared/types.ts';
+import type { ClientState } from './state.ts';
+import { buildIcon, itemIcon } from './icons.ts';
+
+export type PanelState = { kind: 'craft' } | { kind: 'build' } | { kind: 'structure'; sid: number };
+
+export interface GameRef {
+  state: ClientState;
+  placement: string | null;
+  digMode: 'dig' | 'fill' | null;
+  panel: PanelState | null;
+  send(msg: ClientMsg): void;
+  setPlacement(kind: string | null): void;
+  setDigMode(mode: 'dig' | 'fill' | null): void;
+  setPanel(panel: PanelState | null): void;
+  toast(text: string, kind?: 'good' | 'bad' | 'info'): void;
+}
+
+const MINI_COLORS: Record<number, string> = {
+  [TILE_WATER]: '#2f5a64',
+  [TILE_SAND]: '#c3ac7e',
+  [TILE_GRASS]: '#6b8746',
+  [TILE_FOREST]: '#4b6638',
+  [TILE_ROCK]: '#8f8b7e',
+  [TILE_HILL]: '#7f8d52',
+};
+
+function h<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  className?: string,
+  text?: string,
+): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  if (text !== undefined) el.textContent = text;
+  return el;
+}
+
+export class UI {
+  private game: GameRef;
+  private eraEl = document.getElementById('era') as HTMLElement;
+  private eraDots = document.getElementById('era-dots') as HTMLElement;
+  private objectiveEl = document.getElementById('objective-text') as HTMLElement;
+  private roomEl = document.getElementById('room-id') as HTMLElement;
+  private connEl = document.getElementById('connection') as HTMLElement;
+  private playersEl = document.getElementById('players-list') as HTMLElement;
+  private hotbar = document.getElementById('hotbar') as HTMLElement;
+  private panels = document.getElementById('panels') as HTMLElement;
+  private toasts = document.getElementById('toasts') as HTMLElement;
+  private chatLog = document.getElementById('chat-log') as HTMLElement;
+  private chatInput = document.getElementById('chat-input') as HTMLInputElement;
+  private minimap = document.getElementById('minimap') as HTMLCanvasElement;
+  private buildHint = document.getElementById('build-hint') as HTMLElement;
+  private buildHintText = document.getElementById('build-hint-text') as HTMLElement;
+  private helpModal = document.getElementById('help') as HTMLElement;
+
+  private hotbarSig = '<init>';
+  private panelSig = '';
+  private miniTerrain: HTMLCanvasElement | null = null;
+  private miniTerrainKey = '';
+  private lastMini = 0;
+  private lastSync = 0;
+  private furnaceRefs: { bar: HTMLElement; note: HTMLElement } | null = null;
+  private chatCount = 0;
+
+  constructor(game: GameRef) {
+    this.game = game;
+    this.copyButton();
+    this.helpSetup();
+    this.chatSetup();
+    this.touchSetup();
+    this.chatInput.addEventListener('blur', () => {
+      this.chatInput.style.pointerEvents = 'auto';
+    });
+  }
+
+  // ---------- eventos fixos ----------
+
+  private copyButton(): void {
+    const btn = document.getElementById('copy-link');
+    btn?.addEventListener('click', () => {
+      const url = `${location.origin}${location.pathname}?sala=${encodeURIComponent(this.game.state.roomId)}`;
+      const done = (): void => this.toast('Link de convite copiado. Mande para os amigos.', 'good');
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(url).then(done, () => this.toast(url));
+      } else {
+        this.toast(url);
+      }
+    });
+  }
+
+  private helpSetup(): void {
+    document.getElementById('help-btn')?.addEventListener('click', () => this.toggleHelp());
+    this.helpModal.addEventListener('click', (e) => {
+      const target = e.target as HTMLElement;
+      if (target === this.helpModal || target.hasAttribute('data-close')) this.toggleHelp(false);
+    });
+  }
+
+  private chatSetup(): void {
+    this.chatInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const text = this.chatInput.value.trim();
+        if (text) this.game.send({ t: 'chat', text });
+        this.chatInput.value = '';
+        this.chatInput.blur();
+        document.getElementById('app')?.classList.remove('chat-open');
+      } else if (e.key === 'Escape') {
+        this.chatInput.value = '';
+        this.chatInput.blur();
+        e.stopPropagation();
+      }
+    });
+    this.chatInput.addEventListener('focus', () => {
+      this.chatInput.style.pointerEvents = 'auto';
+    });
+  }
+
+  private touchSetup(): void {
+    document.querySelectorAll<HTMLButtonElement>('#touch-actions [data-act]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const act = btn.dataset.act;
+        if (act === 'craft') this.game.setPanel(this.game.panel?.kind === 'craft' ? null : { kind: 'craft' });
+        else if (act === 'build') this.game.setPanel(this.game.panel?.kind === 'build' ? null : { kind: 'build' });
+        else if (act === 'dig') this.game.setDigMode('dig');
+        else if (act === 'fill') this.game.setDigMode('fill');
+        else if (act === 'chat') {
+          const app = document.getElementById('app');
+          const open = app?.classList.toggle('chat-open');
+          if (open) window.setTimeout(() => this.chatInput.focus(), 40);
+        } else if (act === 'help') this.toggleHelp();
+      });
+    });
+    document.getElementById('build-cancel')?.addEventListener('click', () => {
+      this.game.setPlacement(null);
+      this.game.setDigMode(null);
+    });
+  }
+
+  toggleHelp(force?: boolean): void {
+    const hidden = this.helpModal.classList.contains('hidden');
+    const show = force ?? hidden;
+    this.helpModal.classList.toggle('hidden', !show);
+  }
+
+  focusChat(): void {
+    document.getElementById('app')?.classList.add('chat-open');
+    this.chatInput.focus();
+  }
+
+  chatFocused(): boolean {
+    return document.activeElement === this.chatInput;
+  }
+
+  // ---------- estado ----------
+
+  setConnection(status: string): void {
+    this.connEl.textContent = status;
+    this.connEl.classList.toggle('ok', status === 'conectado');
+    this.connEl.classList.toggle('bad', status === 'offline' || status === 'reconectando');
+  }
+
+  applyPlacement(): void {
+    const kind = this.game.placement;
+    const def = kind ? buildDef(kind) : undefined;
+    const dig = this.game.digMode;
+    this.buildHint.classList.toggle('hidden', !def && !dig);
+    if (def) this.buildHintText.textContent = `Colocando ${def.name} — clique no mapa`;
+    else if (dig === 'dig') this.buildHintText.textContent = 'Cavando — toque no chão perto de você';
+    else if (dig === 'fill') this.buildHintText.textContent = 'Aterrando — toque numa cova (1 terra por corte)';
+  }
+
+  toast(text: string, kind: 'good' | 'bad' | 'info' = 'info'): void {
+    const el = h('div', `toast ${kind}`, text);
+    this.toasts.append(el);
+    window.setTimeout(() => {
+      el.style.transition = 'opacity 300ms';
+      el.style.opacity = '0';
+      window.setTimeout(() => el.remove(), 320);
+    }, 3600);
+  }
+
+  chat(from: string, color: string, text: string, sys = false): void {
+    const row = h('div', `msg${sys ? ' sys' : ''}`);
+    if (sys) {
+      row.textContent = text;
+    } else {
+      const b = h('b', undefined, `${from}: `);
+      b.style.color = color;
+      row.append(b, document.createTextNode(text));
+    }
+    this.chatLog.append(row);
+    while (this.chatLog.children.length > 26) this.chatLog.firstElementChild?.remove();
+    this.chatCount++;
+  }
+
+  /** Chamado com frequência (mas não a cada frame). */
+  sync(now: number): void {
+    if (now - this.lastSync < 120) return;
+    this.lastSync = now;
+    const s = this.game.state;
+    if (!s.w) return;
+
+    this.eraEl.textContent = ERAS[s.era] ?? '—';
+    this.objectiveEl.textContent = s.objective;
+    this.roomEl.textContent = s.roomId;
+
+    if (this.eraDots.childElementCount !== 5) {
+      this.eraDots.innerHTML = '';
+      for (let i = 0; i < 5; i++) this.eraDots.append(h('i'));
+    }
+    for (let i = 0; i < this.eraDots.childElementCount; i++) {
+      this.eraDots.children[i].classList.toggle('on', i <= s.era);
+    }
+
+    this.renderPlayers();
+    this.renderHotbar();
+
+    if (now - this.lastMini > 260) {
+      this.lastMini = now;
+      this.drawMinimap();
+    }
+
+    if (this.game.panel) {
+      const sig = this.panelSignature(s);
+      if (sig !== this.panelSig) {
+        this.panelSig = sig;
+        this.renderPanel();
+      } else if (this.game.panel.kind === 'structure') {
+        this.updateFurnaceLive();
+      }
+    } else if (this.panelSig) {
+      this.panelSig = '';
+      this.panels.innerHTML = '';
+      this.furnaceRefs = null;
+    }
+  }
+
+  private renderPlayers(): void {
+    const s = this.game.state;
+    this.playersEl.innerHTML = '';
+    for (const p of s.players.values()) {
+      const span = h('span');
+      const dot = h('i');
+      dot.style.background = p.color;
+      span.append(dot, document.createTextNode(p.id === s.youId ? `${p.name} (você)` : p.name));
+      this.playersEl.append(span);
+    }
+    if (!s.players.size) this.playersEl.append(h('span', undefined, 'sozinho por aqui'));
+  }
+
+  private renderHotbar(): void {
+    const s = this.game.state;
+    const entries = Object.entries(s.inv).filter(([, n]) => n > 0);
+    entries.sort((a, b) => {
+      const da = ITEMS[a[0]];
+      const db = ITEMS[b[0]];
+      const ta = da?.tool ? 0 : 1;
+      const tb = db?.tool ? 0 : 1;
+      if (ta !== tb) return ta - tb;
+      return (da?.name ?? a[0]).localeCompare(db?.name ?? b[0]);
+    });
+    const sig = entries.map(([id, n]) => `${id}:${n}`).join('|');
+    if (sig === this.hotbarSig) return;
+    this.hotbarSig = sig;
+    this.hotbar.innerHTML = '';
+    if (!entries.length) {
+      this.hotbar.append(h('span', 'slot-hint', 'Mãos vazias — clique em gravetos ou pedra para começar.'));
+      return;
+    }
+    for (const [id, n] of entries) {
+      const slot = h('div', 'slot');
+      slot.title = `${itemName(id)} ×${n}`;
+      slot.append(itemIcon(id, 30));
+      slot.append(h('span', 'count', String(n)));
+      this.hotbar.append(slot);
+    }
+  }
+
+  // ---------- minimapa ----------
+
+  private drawMinimap(): void {
+    const s = this.game.state;
+    const g = this.minimap.getContext('2d');
+    if (!g || !s.w) return;
+    const size = this.minimap.width;
+    const key = `${s.seed}:${size}:relief`;
+    if (this.miniTerrainKey !== key) {
+      const off = document.createElement('canvas');
+      off.width = s.w;
+      off.height = s.h;
+      const og = off.getContext('2d');
+      if (og) {
+        for (let y = 0; y < s.h; y++) {
+          for (let x = 0; x < s.w; x++) {
+            const t = s.tiles[y * s.w + x];
+            og.fillStyle = MINI_COLORS[t] ?? '#555';
+            og.fillRect(x, y, 1, 1);
+            // Sombreamento leve do relevo: os morros ficam legíveis no minimapa.
+            if (t !== TILE_WATER && s.heights.length) {
+              const e = s.heights[y * s.w + x] ?? 0;
+              const shade = Math.round((e - 0.45) * 120);
+              if (shade !== 0) {
+                og.fillStyle = shade > 0 ? `rgba(255,248,220,${(shade / 260).toFixed(3)})` : `rgba(10,14,8,${(-shade / 220).toFixed(3)})`;
+                og.fillRect(x, y, 1, 1);
+              }
+            }
+          }
+        }
+      }
+      this.miniTerrain = off;
+      this.miniTerrainKey = key;
+    }
+    g.imageSmoothingEnabled = false;
+    g.clearRect(0, 0, size, size);
+    if (this.miniTerrain) g.drawImage(this.miniTerrain, 0, 0, size, size);
+    const k = size / s.w;
+    for (const st of s.structures.values()) {
+      g.fillStyle = st.kind === 'furnace' || st.kind === 'campfire' ? '#f0c368' : '#e6ddc8';
+      g.fillRect(st.x * k - 1, st.y * k - 1, Math.max(2, k), Math.max(2, k));
+    }
+    for (const p of s.players.values()) {
+      g.beginPath();
+      g.arc((p.x + 0.5) * k, (p.y + 0.5) * k, p.id === s.youId ? 3.4 : 2.6, 0, Math.PI * 2);
+      g.fillStyle = p.color;
+      g.fill();
+      g.strokeStyle = 'rgba(0,0,0,0.6)';
+      g.lineWidth = 1;
+      g.stroke();
+    }
+  }
+
+  // ---------- painéis ----------
+
+  private panelSignature(s: ClientState): string {
+    const p = this.game.panel;
+    if (!p) return '';
+    if (p.kind === 'craft') return `craft|${JSON.stringify(s.inv)}|${s.tech.join(',')}`;
+    if (p.kind === 'build') return `build|${JSON.stringify(s.inv)}|${s.tech.join(',')}`;
+    const st = s.structures.get(p.sid);
+    if (!st) return 'struct|ausente';
+    const f = st.furnace;
+    const furnace = f
+      ? `${f.input}:${f.inputN}:${f.fuel}:${f.fuelN}:${f.out}:${f.outN}`
+      : '';
+    return `struct|${st.id}:${st.kind}:${st.x}:${st.y}|${furnace}|${JSON.stringify(st.items ?? {})}|${JSON.stringify(s.inv)}|${this.near(s, st) ? 1 : 0}`;
+  }
+
+  private near(s: ClientState, st?: StructureInfo): boolean {
+    const you = s.you();
+    if (!st || !you) return false;
+    return Math.hypot(st.x + 0.5 - you.x, st.y + 0.5 - you.y) <= 3.2;
+  }
+
+  renderPanel(): void {
+    this.panels.innerHTML = '';
+    this.furnaceRefs = null;
+    const p = this.game.panel;
+    if (!p) return;
+    if (p.kind === 'craft') this.panels.append(this.buildCraftPanel());
+    else if (p.kind === 'build') this.panels.append(this.buildBuildPanel());
+    else {
+      const panel = this.buildStructurePanel(p.sid);
+      if (panel) this.panels.append(panel);
+    }
+    this.panelSig = this.panelSignature(this.game.state);
+  }
+
+  resetChat(): void {
+    this.chatLog.innerHTML = '';
+    this.chatCount = 0;
+  }
+
+  private shell(title: string, sub: string, cls: string): { root: HTMLElement; body: HTMLElement } {
+    const root = h('section', `panel ${cls}`);
+    const header = h('header');
+    const left = h('div');
+    left.append(h('h2', undefined, title), h('p', 'sub', sub));
+    const close = h('button', 'close', '×');
+    close.type = 'button';
+    close.title = 'Fechar (Esc)';
+    close.addEventListener('click', () => this.game.setPanel(null));
+    header.append(left, close);
+    const body = h('div', 'panel-body');
+    root.append(header, body);
+    return { root, body };
+  }
+
+  private costRow(cost: Record<string, number>): HTMLElement {
+    const wrap = h('div', 'cost');
+    const inv = this.game.state.inv;
+    for (const [id, n] of Object.entries(cost)) {
+      const have = inv[id] ?? 0;
+      const chip = h('span', have >= n ? 'ok' : 'missing');
+      chip.append(itemIcon(id, 15), document.createTextNode(` ${n} ${itemName(id)}`));
+      if (have < n) chip.title = `Você tem ${have}`;
+      wrap.append(chip);
+    }
+    return wrap;
+  }
+
+  private buildCraftPanel(): HTMLElement {
+    const s = this.game.state;
+    const you = s.you();
+    const { root, body } = this.shell('Fabricação', 'Tudo o que a colônia já sabe fazer.', 'centered');
+    const nearStation = (kind: string): boolean => {
+      if (!you) return false;
+      for (const st of s.structures.values()) {
+        if (st.kind === kind && Math.hypot(st.x + 0.5 - you.x, st.y + 0.5 - you.y) <= 3.2) return true;
+      }
+      return false;
+    };
+    const ready: HTMLElement[] = [];
+    const upcoming: HTMLElement[] = [];
+    const locked: HTMLElement[] = [];
+    for (const r of RECIPES) {
+      const requiresOk = !r.requires || r.requires.every((d) => s.tech.includes(d));
+      const stationOk = !r.station || nearStation(r.station);
+      const canPay = Object.entries(r.cost).every(([id, n]) => (s.inv[id] ?? 0) >= n);
+      const available = requiresOk && stationOk && canPay;
+      const row = h('div', `row${requiresOk ? (available ? ' available' : '') : ' locked'}`);
+      const iconWrap = h('div', 'row-icon');
+      iconWrap.append(itemIcon(r.out.item, 26));
+      const main = h('div', 'row-main');
+      const title = h('div', 'row-title');
+      title.append(document.createTextNode(`${r.out.count > 1 ? `${r.out.count}× ` : ''}${itemName(r.out.item)}`));
+      if (r.station) title.append(h('span', 'tag station', stationLabel(r.station)));
+      main.append(title);
+      if (r.note) main.append(h('div', 'row-note', r.note));
+      else main.append(h('div', 'row-note', formatCost(r.cost)));
+      if (requiresOk) main.append(this.costRow(r.cost));
+      if (!requiresOk) {
+        main.append(h('div', 'row-note', `Requer: ${r.requires!.map((d) => DISCOVERIES[d]?.name ?? d).join(', ')}`));
+      } else if (r.station && !stationOk) {
+        main.append(h('div', 'row-note', `Fique perto de uma ${stationLabel(r.station)}.`));
+      } else if (!canPay) {
+        main.append(h('div', 'row-note', 'Faltam materiais.'));
+      }
+      row.append(iconWrap, main);
+      if (available) {
+        row.addEventListener('click', () => this.game.send({ t: 'craft', recipe: r.id }));
+        ready.push(row);
+      } else if (requiresOk) {
+        upcoming.push(row);
+      } else {
+        locked.push(row);
+      }
+    }
+    const addSection = (label: string, rows: HTMLElement[]): void => {
+      if (!rows.length) return;
+      body.append(h('div', 'section-label', label));
+      for (const r of rows) body.append(r);
+    };
+    addSection('Disponível', ready);
+    addSection('Perto de ficar pronto', upcoming);
+    addSection('Ainda não descoberto', locked);
+    return root;
+  }
+
+  private buildBuildPanel(): HTMLElement {
+    const s = this.game.state;
+    const { root, body } = this.shell('Construir', 'Escolha uma peça e clique no mapa.', 'centered');
+
+    // Terreno primeiro: cavar é como se acha o minério que não aparece na
+    // superfície. Fica aqui porque também é uma escolha de "peça" no mapa.
+    const soil = s.inv.soil ?? 0;
+    body.append(h('div', 'section-label', 'Terreno'));
+    body.append(
+      h(
+        'div',
+        'row-note',
+        'Cavar baixa o chão e pode revelar veios escondidos. Aterrar devolve um corte e gasta terra.',
+      ),
+    );
+    const terrain = h('div', 'btn-grid');
+    const digBtn = h('button', 'chip-btn', '⛏ Cavar chão');
+    digBtn.type = 'button';
+    digBtn.title = 'Cavar (E)';
+    digBtn.addEventListener('click', () => {
+      this.game.setPanel(null);
+      this.game.setDigMode('dig');
+    });
+    const fillBtn = h('button', 'chip-btn', `Aterrar (${soil} terra)`);
+    fillBtn.type = 'button';
+    fillBtn.title = 'Aterrar (R)';
+    fillBtn.addEventListener('click', () => {
+      this.game.setPanel(null);
+      this.game.setDigMode('fill');
+    });
+    terrain.append(digBtn, fillBtn);
+    body.append(terrain);
+    body.append(h('div', 'section-label', 'Construções'));
+
+    const rows: HTMLElement[] = [];
+    for (const b of BUILDS) {
+      const requiresOk = !b.requires || b.requires.every((d) => s.tech.includes(d));
+      const canPay = Object.entries(b.cost).every(([id, n]) => (s.inv[id] ?? 0) >= n);
+      const row = h('div', `row${requiresOk ? ' available' : ' locked'}`);
+      const iconWrap = h('div', 'row-icon');
+      iconWrap.append(buildIcon(b.id, 26));
+      const main = h('div', 'row-main');
+      main.append(h('div', 'row-title', b.name));
+      main.append(h('div', 'row-note', b.desc));
+      if (requiresOk) main.append(this.costRow(b.cost));
+      else main.append(h('div', 'row-note', `Requer: ${b.requires!.map((d) => DISCOVERIES[d]?.name ?? d).join(', ')}`));
+      if (requiresOk && !canPay) main.append(h('div', 'row-note', 'Faltam materiais para esta peça.'));
+      row.append(iconWrap, main);
+      if (requiresOk) {
+        row.addEventListener('click', () => {
+          this.game.setPlacement(b.id);
+          this.game.setPanel(null);
+        });
+      }
+      rows.push(row);
+    }
+    for (const r of rows) body.append(r);
+    return root;
+  }
+
+  private buildStructurePanel(sid: number): HTMLElement | null {
+    const s = this.game.state;
+    const st = s.structures.get(sid);
+    if (!st) return null;
+    const def = buildDef(st.kind);
+    if (!def) return null;
+    const near = this.near(s, st);
+    const { root, body } = this.shell(def.name, near ? 'Compartilhado pela colônia.' : 'Chegue mais perto para usar.', 'side-panel');
+    body.append(h('div', 'row-note', def.desc));
+    if (!near) {
+      body.append(h('p', 'empty-note', 'Você está longe demais. Ande até aqui para usar.'));
+      return root;
+    }
+
+    if (st.furnace) {
+      const f = st.furnace;
+      const grid = h('div', 'furnace-grid');
+      const input = h('div', 'furnace-slot');
+      const inBox = h('div', 'box');
+      if (f.input) {
+        inBox.append(itemIcon(f.input, 38));
+        inBox.append(h('span', 'n', String(f.inputN)));
+      }
+      input.append(inBox, h('small', undefined, f.input ? itemName(f.input) : 'minério'));
+      const arrow = h('div', 'furnace-arrow');
+      arrow.append(h('div', 'flame', f.input && f.fuel ? '🔥' : '·'));
+      const bar = h('div', 'progress');
+      const fill = h('i');
+      bar.append(fill);
+      const note = h('div', 'row-note', f.input && f.fuel ? 'Fundindo…' : 'Sem fornada');
+      arrow.append(bar, note);
+      const out = h('div', 'furnace-slot');
+      const outBox = h('div', 'box');
+      if (f.out) {
+        outBox.append(itemIcon(f.out, 38));
+        outBox.append(h('span', 'n', String(f.outN)));
+      }
+      out.append(outBox, h('small', undefined, f.out ? itemName(f.out) : 'saída'));
+      grid.append(input, arrow, out);
+      body.append(grid);
+      this.furnaceRefs = { bar: fill, note };
+
+      const loadable = Object.keys(s.inv).filter((id) => (SMELTS[id] || FUELS.has(id)) && (s.inv[id] ?? 0) > 0);
+      body.append(h('div', 'section-label', 'Colocar no forno'));
+      if (!loadable.length) {
+        body.append(h('p', 'empty-note', 'Você não tem minério nem combustível. Carvão vem dos veios escuros ou da fogueira.'));
+      }
+      const grid2 = h('div', 'btn-grid');
+      for (const id of loadable) {
+        const btn = h('button', 'chip-btn');
+        btn.type = 'button';
+        btn.append(itemIcon(id, 18), document.createTextNode(` ${itemName(id)} (${s.inv[id]})`));
+        btn.addEventListener('click', () => this.game.send({ t: 'furnace', sid, op: 'load', item: id }));
+        grid2.append(btn);
+      }
+      if (loadable.length) body.append(grid2);
+      if (f.out && f.outN > 0) {
+        const take = h('button', 'primary-btn', `Retirar ${f.outN} ${itemName(f.out)}`);
+        take.style.marginTop = '12px';
+        take.addEventListener('click', () => this.game.send({ t: 'furnace', sid, op: 'take' }));
+        body.append(take);
+      }
+    }
+
+    if (st.items) {
+      const mine = Object.entries(s.inv).filter(([, n]) => n > 0);
+      body.append(h('div', 'section-label', 'Seu inventário — clique para guardar'));
+      if (!mine.length) body.append(h('p', 'empty-note', 'Você está de mãos vazias.'));
+      else {
+        const grid = h('div', 'inv-grid');
+        for (const [id, n] of mine) {
+          const item = h('div', 'inv-item');
+          item.append(itemIcon(id, 24), h('span', undefined, itemName(id)), h('span', 'n', String(n)));
+          item.style.cursor = 'pointer';
+          item.title = 'Guardar 1';
+          item.addEventListener('click', () => this.game.send({ t: 'chest', sid, op: 'deposit', item: id }));
+          grid.append(item);
+        }
+        body.append(grid);
+      }
+      const stored = Object.entries(st.items).filter(([, n]) => n > 0);
+      body.append(h('div', 'section-label', 'No baú — clique para pegar'));
+      if (!stored.length) body.append(h('p', 'empty-note', 'O baú está vazio.'));
+      else {
+        const grid = h('div', 'inv-grid');
+        for (const [id, n] of stored) {
+          const item = h('div', 'inv-item');
+          item.append(itemIcon(id, 24), h('span', undefined, itemName(id)), h('span', 'n', String(n)));
+          item.style.cursor = 'pointer';
+          item.title = 'Pegar 1';
+          item.addEventListener('click', () => this.game.send({ t: 'chest', sid, op: 'withdraw', item: id }));
+          grid.append(item);
+        }
+        body.append(grid);
+      }
+    }
+
+    if (def.station && !st.furnace) {
+      body.append(h('p', 'empty-note', 'Fique perto desta estação para fabricar receitas que a exigem.'));
+    }
+
+    const demolish = h('button', 'chip-btn', 'Demolir (devolve metade)');
+    demolish.style.marginTop = '16px';
+    demolish.addEventListener('click', () => this.game.send({ t: 'demolish', sid }));
+    body.append(demolish);
+    return root;
+  }
+
+  private updateFurnaceLive(): void {
+    const p = this.game.panel;
+    if (!p || p.kind !== 'structure' || !this.furnaceRefs) return;
+    const st = this.game.state.structures.get(p.sid);
+    if (!st?.furnace) return;
+    const f = st.furnace;
+    const pct = Math.max(0, Math.min(100, f.progress * 100));
+    this.furnaceRefs.bar.style.width = `${pct.toFixed(1)}%`;
+    this.furnaceRefs.note.textContent =
+      f.input && f.fuel ? (f.progress > 0 ? 'Fundindo…' : 'Acendendo…') : 'Sem fornada';
+  }
+
+  // ---------- utilidades visíveis ao jogo ----------
+
+  nodeHint(nodeType: string, tier: number): { label: string; locked: boolean; detail: string } {
+    const def = NODES[nodeType];
+    if (!def) return { label: nodeType, locked: false, detail: '' };
+    const locked = !!def.tool && tier < def.tier;
+    const detail = def.tool
+      ? locked
+        ? `Precisa de ${toolLabelFor(def.tool, def.tier)}`
+        : `Coleta com ${toolLabelFor(def.tool, Math.max(tier, def.tier))}`
+      : 'Coleta com as mãos';
+    return { label: def.name, locked, detail };
+  }
+
+}
+
+
+function stationLabel(station: string): string {
+  if (station === 'workbench') return 'bancada';
+  if (station === 'campfire') return 'fogueira';
+  if (station === 'furnace') return 'forno';
+  return station;
+}
+
+function toolLabelFor(kind: 'axe' | 'pickaxe', tier: number): string {
+  const names =
+    kind === 'axe'
+      ? ['mãos', 'machadinha', 'machado de cobre', 'machado de bronze']
+      : ['mãos', 'picareta de pedra', 'picareta de cobre', 'picareta de bronze'];
+  return names[Math.min(tier, names.length - 1)];
+}
+

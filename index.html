@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#1d211a" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231d211a'/%3E%3Cpath d='M16 5 27 16 16 27 5 16Z' fill='%236b8746'/%3E%3Cpath d='M16 11 21 16 16 21 11 16Z' fill='%23d9a441'/%3E%3C/svg%3E"
+    />
+    <title>human — sandbox cooperativo</title>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game"></canvas>
+      <div id="vignette"></div>
+
+      <header id="hud-top">
+        <div class="hud-card" id="era-box">
+          <span class="label">Era</span>
+          <strong id="era">Mãos</strong>
+          <div id="era-dots"></div>
+        </div>
+        <div class="hud-card" id="objective-box">
+          <span class="label">Objetivo</span>
+          <p id="objective-text">Carregando o mapa…</p>
+        </div>
+      </header>
+
+      <aside id="side">
+        <div class="hud-card" id="room-box">
+          <div class="room-line">
+            <span class="label">Sala</span>
+            <strong id="room-id">—</strong>
+          </div>
+          <button id="copy-link" class="ghost-btn" type="button">Copiar convite</button>
+          <p id="connection" class="conn">conectando…</p>
+        </div>
+        <div class="hud-card" id="minimap-card">
+          <canvas id="minimap" width="200" height="200"></canvas>
+          <div id="players-list"></div>
+        </div>
+      </aside>
+
+      <div id="build-hint" class="hidden">
+        <span id="build-hint-text"></span>
+        <kbd>Esc</kbd>
+        <button id="build-cancel" type="button">Cancelar</button>
+      </div>
+
+      <div id="tooltip" class="hidden"></div>
+
+      <div id="hotbar-wrap">
+        <div id="hotbar"></div>
+      </div>
+
+      <div id="chat">
+        <div id="chat-log"></div>
+        <input
+          id="chat-input"
+          maxlength="160"
+          autocomplete="off"
+          placeholder="Enter para conversar…"
+        />
+      </div>
+
+      <div id="panels"></div>
+      <div id="toasts"></div>
+
+      <button id="help-btn" type="button" title="Ajuda (H)">?</button>
+
+      <div id="touch-actions">
+        <button type="button" data-act="craft">Fabricar</button>
+        <button type="button" data-act="build">Construir</button>
+        <button type="button" data-act="dig">Cavar</button>
+        <button type="button" data-act="chat">Chat</button>
+        <button type="button" data-act="help">?</button>
+      </div>
+
+      <div id="help" class="overlay hidden">
+        <div class="modal help-modal">
+          <h2>Como jogar</h2>
+          <ul class="keys">
+            <li><kbd>W A S D</kbd><span>Andar</span></li>
+            <li><kbd>Clique direito</kbd><span>Ir até um ponto</span></li>
+            <li><kbd>Clique</kbd><span>Coletar recurso · usar estrutura</span></li>
+            <li><kbd>Rodinha</kbd><span>Zoom</span></li>
+            <li><kbd>C</kbd><span>Fabricação</span></li>
+            <li><kbd>B</kbd><span>Construir</span></li>
+            <li><kbd>E</kbd><span>Cavar o chão (acha veios escondidos)</span></li>
+            <li><kbd>R</kbd><span>Aterrar uma cova (gasta terra)</span></li>
+            <li><kbd>Enter</kbd><span>Conversar</span></li>
+            <li><kbd>Esc</kbd><span>Fechar / cancelar</span></li>
+          </ul>
+          <p class="help-note">
+            Tudo é compartilhado: o mapa, os baús, os fornos e o conhecimento da colônia.
+            Quem entra pelo seu link aparece no mesmo mundo, e o mundo continua salvo amanhã.
+          </p>
+          <button class="primary-btn" type="button" data-close>Voltar ao jogo</button>
+        </div>
+      </div>
+
+      <div id="join" class="overlay">
+        <form id="join-form" class="modal join-modal" autocomplete="off">
+          <h1>human</h1>
+          <p class="sub">Um mapa. Alguns amigos. Nada nas mãos.</p>
+          <label>
+            Seu nome
+            <input id="join-name" maxlength="16" required placeholder="Aninha" />
+          </label>
+          <label>
+            Sala
+            <input id="join-room" maxlength="24" value="colonia" />
+          </label>
+          <button type="submit" id="join-btn" class="primary-btn">Entrar no mapa</button>
+          <p id="join-error" class="err"></p>
+          <p class="hint">Mande o link da sala para os amigos entrarem no mesmo mundo.</p>
+        </form>
+      </div>
+
+      <div id="loading" class="hidden"><span>Entrando no mapa…</span></div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

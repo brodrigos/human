@@ -1,0 +1,147 @@
+/** Estado e mensagens trocadas entre cliente e servidor. */
+
+export type Inventory = Record<string, number>;
+
+export const TILE_WATER = 0;
+export const TILE_SAND = 1;
+export const TILE_GRASS = 2;
+export const TILE_FOREST = 3;
+export const TILE_ROCK = 4;
+export const TILE_HILL = 5;
+
+export const TILE_NAMES = ['Água', 'Areia', 'Campo', 'Floresta', 'Rocha', 'Morro'];
+
+export interface NodeInfo {
+  id: number;
+  type: string;
+  x: number;
+  y: number;
+  /** Coletado: volta depois de `regrowAt`. */
+  gone: boolean;
+  regrowAt: number;
+}
+
+export interface ActInfo {
+  kind: 'gather' | 'dig';
+  /** -1 quando a ação é escavar. */
+  nodeId: number;
+  progress: number;
+  /** Alvo da escavação, em tiles. */
+  x?: number;
+  y?: number;
+}
+
+/** Um tile do chão que mudou (cova, aterro ou veio exposto). */
+export interface TerrainEdit {
+  i: number;
+  h: number;
+  t: number;
+  c: number;
+}
+
+export interface PlayerInfo {
+  id: string;
+  name: string;
+  color: string;
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+  moving: boolean;
+  act: ActInfo | null;
+}
+
+export interface FurnaceInfo {
+  input: string | null;
+  inputN: number;
+  fuel: string | null;
+  fuelN: number;
+  out: string | null;
+  outN: number;
+  progress: number;
+}
+
+export interface StructureInfo {
+  id: number;
+  kind: string;
+  x: number;
+  y: number;
+  items?: Inventory;
+  furnace?: FurnaceInfo;
+}
+
+export interface ChatMsg {
+  id: number;
+  from: string;
+  color: string;
+  text: string;
+  ts: number;
+}
+
+export interface WelcomeMsg {
+  t: 'welcome';
+  youId: string;
+  roomId: string;
+  seed: number;
+  w: number;
+  h: number;
+  tiles: number[];
+  /** Altura do terreno por tile (0..1), usada pelo render 2.5D. */
+  heights: number[];
+  /** Cortes de escavação por tile (0 = chão original). */
+  cuts: number[];
+  nodes: NodeInfo[];
+  structures: StructureInfo[];
+  players: PlayerInfo[];
+  inv: Inventory;
+  tech: string[];
+  era: number;
+  objective: string;
+  chat: ChatMsg[];
+  serverTime: number;
+}
+
+export interface TickMsg {
+  t: 'tick';
+  players: PlayerInfo[];
+  nodes?: NodeInfo[];
+  /** Tiles do chão alterados por escavação ou aterro. */
+  terrain?: TerrainEdit[];
+  structures?: StructureInfo[];
+  removed?: number[];
+  inv?: Inventory;
+  tech?: string[];
+  era?: number;
+  objective?: string;
+}
+
+export interface ChatOut {
+  t: 'chat';
+  from: string;
+  color: string;
+  text: string;
+  ts: number;
+}
+
+export interface ToastMsg {
+  t: 'toast';
+  text: string;
+  kind?: 'good' | 'bad' | 'info';
+}
+
+export type ServerMsg = WelcomeMsg | TickMsg | ChatOut | ToastMsg;
+
+export type ClientMsg =
+  | { t: 'join'; room: string; name: string; token: string }
+  | { t: 'move'; dx: number; dy: number }
+  | { t: 'goto'; x: number; y: number }
+  | { t: 'gather'; nodeId: number }
+  | { t: 'dig'; x: number; y: number }
+  | { t: 'fill'; x: number; y: number }
+  | { t: 'stop' }
+  | { t: 'craft'; recipe: string }
+  | { t: 'build'; kind: string; x: number; y: number }
+  | { t: 'demolish'; sid: number }
+  | { t: 'furnace'; sid: number; op: 'load' | 'take'; item?: string }
+  | { t: 'chest'; sid: number; op: 'deposit' | 'withdraw'; item: string; count?: number }
+  | { t: 'chat'; text: string };
