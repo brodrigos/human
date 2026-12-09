@@ -2,7 +2,7 @@
 
 Co-op top-down sandbox: one shared map, a few friends, and almost nothing in your hands. The server owns the world; everyone plays in the same persistent room, gathers resources, crafts tools, builds a base, and digs the ground looking for ore.
 
-Work in progress (v0.1.4). The first phase goes up to copper.
+Work in progress (v0.1.5). The first phase goes up to copper.
 
 ![player digging near coal seams](docs/captura.png)
 
@@ -12,7 +12,7 @@ Work in progress (v0.1.4). The first phase goes up to copper.
 - **Islands and sea**: deep ocean separates the lands. You can only reach the islands by boat; on foot the water blocks you.
 - **Biomes**: open plains, forests, deserts and mountain ranges. Each region is large and has its own ground color and resources.
 - **Mountain ranges** with rock walls, snow peaks and very high ground, already made with caves inside them in mind.
-- **Turn the map view** by 90° with `Q` or the **Rotate** button. The world does not change; only the view turns.
+- **Turn the map view** by 90° with `Q` or the **Rotate** button. The world does not change; only the view turns. The minimap turns with it.
 - World generated with continuous relief, coast, plains, forests, deserts, hills and rock.
 - Several players in the same room, with an invite link, chat and a world saved on disk.
 - Resource gathering with animation, tools and work time.
@@ -184,6 +184,7 @@ The server has the last word: the client only asks for actions and draws the sta
 
 ## Versions
 
+- **v0.1.5** — the minimap turns together with the map view, so its north always matches the screen.
 - **v0.1.4** — biomes (plains, forests, deserts and snow-capped mountain ranges) and a 90° map view rotation with `Q` or the **Rotate** button.
 - **v0.1.3** — the whole game interface is now in English (HUD, panels, help, item names, chat messages and README).
 - **v0.1.2** — endless map that grows as you explore, islands you can only reach by boat, and much taller hills.

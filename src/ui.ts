@@ -38,6 +38,8 @@ export interface GameRef {
   setDigMode(mode: 'dig' | 'fill' | 'plant' | null): void;
   toggleBoat(): void;
   rotateView(): void;
+  /** View rotation in 90° steps (0..3). */
+  viewRotation(): number;
   setPanel(panel: PanelState | null): void;
   toast(text: string, kind?: 'good' | 'bad' | 'info'): void;
 }
@@ -312,6 +314,12 @@ export class UI {
 
   // ---------- minimap ----------
 
+  /** Draws the minimap right away, without waiting for the next sync. */
+  redrawMinimap(): void {
+    this.lastMini = performance.now();
+    this.drawMinimap();
+  }
+
   private drawMinimap(): void {
     const s = this.game.state;
     const g = this.minimap.getContext('2d');
@@ -346,21 +354,31 @@ export class UI {
     }
     g.imageSmoothingEnabled = false;
     g.clearRect(0, 0, size, size);
-    if (this.miniTerrain) g.drawImage(this.miniTerrain, 0, 0, size, size);
-    const k = size / s.w;
+    // The minimap turns with the map view, so its north matches the screen.
+    const rot = this.game.viewRotation() & 3;
+    const kx = size / s.w;
+    const ky = size / s.h;
+    // Marks are drawn in the square centered on (0, 0), then turned as a whole.
+    const mx = (x: number): number => x * kx - size / 2;
+    const my = (y: number): number => y * ky - size / 2;
+    g.save();
+    g.translate(size / 2, size / 2);
+    g.rotate((rot * Math.PI) / 2);
+    if (this.miniTerrain) g.drawImage(this.miniTerrain, -size / 2, -size / 2, size, size);
     for (const st of s.structures.values()) {
       g.fillStyle = st.kind === 'furnace' || st.kind === 'campfire' ? '#f0c368' : '#e6ddc8';
-      g.fillRect(st.x * k - 1, st.y * k - 1, Math.max(2, k), Math.max(2, k));
+      g.fillRect(mx(st.x) - 1, my(st.y) - 1, Math.max(2, kx), Math.max(2, ky));
     }
     for (const p of s.players.values()) {
       g.beginPath();
-      g.arc((p.x + 0.5) * k, (p.y + 0.5) * k, p.id === s.youId ? 3.4 : 2.6, 0, Math.PI * 2);
+      g.arc(mx(p.x + 0.5), my(p.y + 0.5), p.id === s.youId ? 3.4 : 2.6, 0, Math.PI * 2);
       g.fillStyle = p.color;
       g.fill();
       g.strokeStyle = 'rgba(0,0,0,0.6)';
       g.lineWidth = 1;
       g.stroke();
     }
+    g.restore();
   }
 
   // ---------- panels ----------

@@ -112,6 +112,12 @@ class Game implements GameRef {
   rotateView(): void {
     if (!this.joined) return;
     this.renderer.rotate();
+    this.ui.redrawMinimap();
+  }
+
+  /** View rotation in 90° steps (0..3). */
+  viewRotation(): number {
+    return this.renderer.rotation;
   }
 
   setPanel(panel: PanelState | null): void {

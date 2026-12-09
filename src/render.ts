@@ -177,6 +177,11 @@ export class Renderer {
     this.rot = (this.rot + step) & 3;
   }
 
+  /** Current view rotation in 90° steps (0..3). */
+  get rotation(): number {
+    return this.rot;
+  }
+
   /** World offset -> projected offset, turned by the current view rotation. */
   private turn(dx: number, dy: number): RPoint {
     if (this.rot === 1) return { x: -dy, y: dx };
