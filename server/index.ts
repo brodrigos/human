@@ -1,4 +1,4 @@
-/** Servidor: HTTP para o cliente compilado + WebSocket autoritativo. */
+/** Server: HTTP for the built client + authoritative WebSocket. */
 import { createServer } from 'node:http';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, resolve } from 'node:path';
@@ -18,7 +18,7 @@ function getRoom(id: string): Room {
   if (!room) {
     room = new Room(key);
     rooms.set(key, room);
-    console.log(`sala criada: ${key} (seed ${room.seed})`);
+    console.log(`room created: ${key} (seed ${room.seed})`);
   }
   return room;
 }
@@ -46,7 +46,7 @@ const server = createServer((req, res) => {
   }
   if (!existsSync(join(DIST, 'index.html'))) {
     res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
-    res.end('Cliente não compilado. Rode "npm run dev" (Vite na porta 3000) ou "npm run build".');
+    res.end('Client not built. Run "npm run dev" (Vite on port 3000) or "npm run build".');
     return;
   }
   let file = join(DIST, decodeURIComponent(url.pathname));
@@ -62,7 +62,7 @@ const server = createServer((req, res) => {
     res.end(body);
   } catch {
     res.writeHead(500);
-    res.end('erro');
+    res.end('error');
   }
 });
 
@@ -112,9 +112,9 @@ wss.on('connection', (ws: WebSocket) => {
   });
 });
 
-/** Conexões que responderam ao último ping. O Safari do iPhone às vezes deixa
- *  o socket aberto no servidor sem ninguém do outro lado; sem isto a sala
- *  acumula jogadores fantasmas. */
+/** Connections that answered the last ping. iPhone Safari sometimes leaves the
+ *  socket open on the server with nobody on the other side; without this the
+ *  room collects ghost players. */
 const alive = new WeakSet<WebSocket>();
 setInterval(() => {
   for (const ws of wss.clients) {
@@ -146,5 +146,5 @@ process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`human no ar em http://0.0.0.0:${PORT} (ws /ws)`);
+  console.log(`human live at http://0.0.0.0:${PORT} (ws /ws)`);
 });

@@ -1,9 +1,9 @@
 {
   "name": "human",
   "private": true,
-  "version": "0.1.2",
+  "version": "0.1.3",
   "type": "module",
-  "description": "human — sandbox cooperativo de coleta, fabricação e construção visto de cima.",
+  "description": "human — co-op top-down sandbox of gathering, crafting and building.",
   "scripts": {
     "dev": "concurrently -k -n server,client -c yellow,cyan \"npm:dev:server\" \"npm:dev:client\"",
     "dev:client": "vite",

@@ -1,56 +1,56 @@
-/** Constantes de simulação compartilhadas entre cliente e servidor. */
+/** Simulation constants shared by client and server. */
 
 export const TICK_HZ = 15;
 export const TICK_MS = 1000 / TICK_HZ;
 
-/** Dimensões do losango de um tile em pixels, no zoom 1. */
+/** Size of one tile diamond in pixels, at zoom 1. */
 export const TILE_W = 64;
 export const TILE_H = 32;
 
-/** Tamanho inicial do mapa. O mundo cresce depois, conforme a exploração. */
+/** Initial map size. The world grows later, as players explore. */
 export const MAP_W = 96;
 export const MAP_H = 96;
-/** Quantos tiles o mapa ganha de cada lado quando alguém chega perto da borda. */
+/** How many tiles the map gains on each side when someone nears the edge. */
 export const GROW_BAND = 28;
-/** Distância da borda que dispara o crescimento do mapa. */
+/** Distance from the edge that starts the map growth. */
 export const GROW_MARGIN = 24;
 
-/** Altura (0..1) abaixo da qual o tile é água. */
+/** Height (0..1) below which the tile is water. */
 export const SEA_LEVEL = 0.30;
-/** Quantos pixels de altura cada 0.1 de relevo projeta no eixo Y. */
+/** How many pixels of height each 0.1 of relief casts on the Y axis. */
 export const HEIGHT_PX = 330;
 
-/** Quanto o chão desce a cada corte de escavação. */
+/** How much the ground drops with each dig cut. */
 export const DIG_STEP = 0.07;
-/** Quanto desce cada corte depois do terceiro: o poço fundo não afunda o mapa. */
+/** How much each cut drops after the third: a deep pit does not sink the map. */
 export const DIG_STEP_DEEP = 0.045;
-/** Cortes máximos no mesmo tile. */
+/** Maximum cuts on the same tile. */
 export const MAX_CUT = 10;
 
-/** Quanto o chão desce com `cuts` cortes (0 = chão original). */
+/** How much the ground drops with `cuts` cuts (0 = original ground). */
 export function digDepth(cuts: number): number {
   const c = Math.max(0, Math.min(MAX_CUT, Math.floor(cuts)));
   return Math.min(c, 3) * DIG_STEP + Math.max(0, c - 3) * DIG_STEP_DEEP;
 }
 
-/** Altura do chão depois de `cuts` cortes. */
+/** Ground height after `cuts` cuts. */
 export function digHeight(base: number, cuts: number): number {
   return base - digDepth(cuts);
 }
 
-/** Velocidade do personagem em tiles por segundo. */
+/** Character speed in tiles per second. */
 export const PLAYER_SPEED = 3.6;
-/** Distância (em tiles) para começar a coletar. */
+/** Distance (in tiles) to start gathering. */
 export const GATHER_RANGE = 1.7;
-/** Distância (em tiles) para abrir baú / forno / bancada. */
+/** Distance (in tiles) to open a chest / furnace / workbench. */
 export const INTERACT_RANGE = 2.6;
-/** Distância (em tiles) para construir. */
+/** Distance (in tiles) to build. */
 export const BUILD_RANGE = 5;
 
-/** Distância (em tiles) para escavar ou aterrar o chão. */
+/** Distance (in tiles) to dig or fill the ground. */
 export const DIG_RANGE = 2.4;
 
-export const INVENTORY_FULL_NOTE = 'Espaço cheio';
+export const INVENTORY_FULL_NOTE = 'Inventory full';
 
 export const PLAYER_COLORS = [
   '#e0b34c',

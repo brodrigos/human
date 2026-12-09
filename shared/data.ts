@@ -1,5 +1,5 @@
-/** Catálogo do jogo: itens, recursos, receitas, construções e eras.
- *  Tudo em dados para balancear sem tocar na lógica. */
+/** Game catalog: items, nodes, recipes, buildings and eras.
+ *  All in data so balance changes never touch the logic. */
 
 export type ToolKind = 'axe' | 'pickaxe';
 export type ItemShape =
@@ -30,34 +30,34 @@ export interface ItemDef {
 }
 
 export const ITEMS: Record<string, ItemDef> = {
-  stick: { name: 'Graveto', color: '#a67c52', shape: 'stick', desc: 'Cabo de ferramentas e lenha miúda.' },
-  fiber: { name: 'Fibra', color: '#b7b55b', shape: 'fiber', desc: 'Vira corda.' },
-  stone: { name: 'Pedra', color: '#9a978e', shape: 'stone', desc: 'Ferramentas, forno e paredes.' },
-  wood: { name: 'Madeira', color: '#8a6234', shape: 'wood', desc: 'Tábuas, carvão vegetal, construção.' },
-  sapling: { name: 'Muda', color: '#6f9c4a', shape: 'sapling', desc: 'Plante no chão para nascer uma árvore.' },
-  clay: { name: 'Argila', color: '#b8825f', shape: 'clay', desc: 'Tijolos e forno.' },
-  soil: { name: 'Terra', color: '#6f573c', shape: 'clay', desc: 'Chão escavado. Serve para aterrar covas.' },
-  coal: { name: 'Carvão', color: '#3a3a3e', shape: 'coal', desc: 'Combustível do forno.' },
-  copper_ore: { name: 'Minério de cobre', color: '#4f9c8c', shape: 'ore', desc: 'Funde em barras de cobre.' },
-  iron_ore: { name: 'Minério de ferro', color: '#a26244', shape: 'ore', desc: 'Precisa de picareta de bronze (próxima fase).' },
-  copper_bar: { name: 'Barra de cobre', color: '#c1743f', shape: 'bar', desc: 'Metal maleável: fios e martelo.' },
-  cord: { name: 'Corda', color: '#c9b98a', shape: 'cord', desc: 'Amarra cabo e cabeça de ferramenta.' },
-  plank: { name: 'Tábua', color: '#b98f5c', shape: 'plank' },
-  brick: { name: 'Tijolo', color: '#a9563c', shape: 'brick' },
-  charcoal: { name: 'Carvão vegetal', color: '#43403f', shape: 'coal', desc: 'Combustível feito de madeira na fogueira.' },
-  stone_axe: { name: 'Machadinha', color: '#8e8b82', shape: 'axe', tool: { kind: 'axe', tier: 1 }, desc: 'Derruba árvores.' },
-  stone_pickaxe: { name: 'Picareta de pedra', color: '#8e8b82', shape: 'pick', tool: { kind: 'pickaxe', tier: 1 }, desc: 'Minera carvão e cobre.' },
-  copper_hammer: { name: 'Martelo de cobre', color: '#c1743f', shape: 'hammer', desc: 'Abre caminho para a metalurgia de verdade.' },
-  copper_wire: { name: 'Fio de cobre', color: '#d08a52', shape: 'wire', desc: 'A base da eletricidade (próxima fase).' },
-  boat: { name: 'Barco', color: '#8a6234', shape: 'boat', desc: 'Atravessa o mar até as ilhas. Aperte V na beira da água.' },
+  stick: { name: 'Stick', color: '#a67c52', shape: 'stick', desc: 'Tool handle and kindling.' },
+  fiber: { name: 'Fiber', color: '#b7b55b', shape: 'fiber', desc: 'Turns into cord.' },
+  stone: { name: 'Stone', color: '#9a978e', shape: 'stone', desc: 'Tools, furnace and walls.' },
+  wood: { name: 'Wood', color: '#8a6234', shape: 'wood', desc: 'Planks, charcoal, building.' },
+  sapling: { name: 'Sapling', color: '#6f9c4a', shape: 'sapling', desc: 'Plant it in the ground to grow a tree.' },
+  clay: { name: 'Clay', color: '#b8825f', shape: 'clay', desc: 'Bricks and furnace.' },
+  soil: { name: 'Soil', color: '#6f573c', shape: 'clay', desc: 'Dug ground. Use it to fill holes.' },
+  coal: { name: 'Coal', color: '#3a3a3e', shape: 'coal', desc: 'Furnace fuel.' },
+  copper_ore: { name: 'Copper Ore', color: '#4f9c8c', shape: 'ore', desc: 'Smelts into copper bars.' },
+  iron_ore: { name: 'Iron Ore', color: '#a26244', shape: 'ore', desc: 'Needs a bronze pickaxe (next phase).' },
+  copper_bar: { name: 'Copper Bar', color: '#c1743f', shape: 'bar', desc: 'Soft metal: wire and hammer.' },
+  cord: { name: 'Cord', color: '#c9b98a', shape: 'cord', desc: 'Binds a handle and a tool head.' },
+  plank: { name: 'Plank', color: '#b98f5c', shape: 'plank' },
+  brick: { name: 'Brick', color: '#a9563c', shape: 'brick' },
+  charcoal: { name: 'Charcoal', color: '#43403f', shape: 'coal', desc: 'Fuel made from wood at the campfire.' },
+  stone_axe: { name: 'Stone Hatchet', color: '#8e8b82', shape: 'axe', tool: { kind: 'axe', tier: 1 }, desc: 'Cuts down trees.' },
+  stone_pickaxe: { name: 'Stone Pickaxe', color: '#8e8b82', shape: 'pick', tool: { kind: 'pickaxe', tier: 1 }, desc: 'Mines coal and copper.' },
+  copper_hammer: { name: 'Copper Hammer', color: '#c1743f', shape: 'hammer', desc: 'Opens the way to real metalwork.' },
+  copper_wire: { name: 'Copper Wire', color: '#d08a52', shape: 'wire', desc: 'The base of electricity (next phase).' },
+  boat: { name: 'Boat', color: '#8a6234', shape: 'boat', desc: 'Crosses the sea to the islands. Press V at the water edge.' },
 };
 
 export const TOOL_NAMES: Record<ToolKind, string[]> = {
-  axe: ['mãos', 'machadinha', 'machado de cobre', 'machado de bronze'],
-  pickaxe: ['mãos', 'picareta de pedra', 'picareta de cobre', 'picareta de bronze'],
+  axe: ['hands', 'stone hatchet', 'copper axe', 'bronze axe'],
+  pickaxe: ['hands', 'stone pickaxe', 'copper pickaxe', 'bronze pickaxe'],
 };
 
-/** Maior nível de ferramenta do tipo que o jogador carrega. */
+/** Highest tool tier of this kind that the player carries. */
 export function toolTier(inv: Record<string, number>, kind: ToolKind): number {
   let tier = 0;
   for (const [id, def] of Object.entries(ITEMS)) {
@@ -69,47 +69,47 @@ export function toolTier(inv: Record<string, number>, kind: ToolKind): number {
 
 export interface NodeDef {
   name: string;
-  /** null = coleta com as mãos. */
+  /** null = gather with bare hands. */
   tool: ToolKind | null;
   tier: number;
-  /** Segundos de coleta com a ferramenta mínima. */
+  /** Seconds to gather with the minimum tool. */
   duration: number;
   yields: { item: string; count: number }[];
-  /** Segundos para voltar a nascer. 0 = nunca volta. */
+  /** Seconds to grow back. 0 = never comes back. */
   respawn: number;
   desc: string;
 }
 
 export const NODES: Record<string, NodeDef> = {
   stick: {
-    name: 'Gravetos',
+    name: 'Sticks',
     tool: null,
     tier: 0,
     duration: 1.2,
     yields: [{ item: 'stick', count: 2 }],
     respawn: 35,
-    desc: 'Galhos secos no chão.',
+    desc: 'Dry branches on the ground.',
   },
   fiber: {
-    name: 'Capim',
+    name: 'Grass',
     tool: null,
     tier: 0,
     duration: 1.1,
     yields: [{ item: 'fiber', count: 2 }],
     respawn: 30,
-    desc: 'Fibras para corda.',
+    desc: 'Fibers for cord.',
   },
   stone: {
-    name: 'Pedra solta',
+    name: 'Loose Stone',
     tool: null,
     tier: 0,
     duration: 2,
     yields: [{ item: 'stone', count: 1 }],
     respawn: 0,
-    desc: 'Pedras que cabem na mão.',
+    desc: 'Stones that fit in one hand.',
   },
   tree: {
-    name: 'Árvore',
+    name: 'Tree',
     tool: 'axe',
     tier: 1,
     duration: 4.5,
@@ -119,43 +119,43 @@ export const NODES: Record<string, NodeDef> = {
       { item: 'sapling', count: 3 },
     ],
     respawn: 0,
-    desc: 'Precisa de machadinha.',
+    desc: 'Needs a stone hatchet.',
   },
   clay: {
-    name: 'Argila',
+    name: 'Clay',
     tool: null,
     tier: 0,
     duration: 2.2,
     yields: [{ item: 'clay', count: 1 }],
     respawn: 70,
-    desc: 'Barro da beira da água.',
+    desc: 'Mud from the water edge.',
   },
   coal: {
-    name: 'Veio de carvão',
+    name: 'Coal Vein',
     tool: 'pickaxe',
     tier: 1,
     duration: 4.5,
     yields: [{ item: 'coal', count: 1 }],
     respawn: 0,
-    desc: 'Precisa de picareta de pedra.',
+    desc: 'Needs a stone pickaxe.',
   },
   copper: {
-    name: 'Rocha de cobre',
+    name: 'Copper Rock',
     tool: 'pickaxe',
     tier: 1,
     duration: 5.5,
     yields: [{ item: 'copper_ore', count: 1 }],
     respawn: 0,
-    desc: 'Manchas verdes na pedra. Precisa de picareta de pedra.',
+    desc: 'Green stains on the rock. Needs a stone pickaxe.',
   },
   iron: {
-    name: 'Rocha de ferro',
+    name: 'Iron Rock',
     tool: 'pickaxe',
     tier: 3,
     duration: 7,
     yields: [{ item: 'iron_ore', count: 1 }],
     respawn: 0,
-    desc: 'Ferro de verdade. Precisa de picareta de bronze — próxima fase.',
+    desc: 'Real iron. Needs a bronze pickaxe — next phase.',
   },
 };
 
@@ -163,30 +163,30 @@ export interface Recipe {
   id: string;
   out: { item: string; count: number };
   cost: Record<string, number>;
-  /** Estrutura que precisa estar por perto. */
+  /** Structure that must be near. */
   station?: string;
-  /** Descobertas necessárias. */
+  /** Required discoveries. */
   requires?: string[];
-  /** Descoberta liberada ao fabricar pela primeira vez. */
+  /** Discovery unlocked the first time you craft it. */
   unlock?: string;
   note?: string;
 }
 
 export const RECIPES: Recipe[] = [
-  { id: 'cord', out: { item: 'cord', count: 1 }, cost: { fiber: 2 }, note: 'Fibra torcida à mão.' },
+  { id: 'cord', out: { item: 'cord', count: 1 }, cost: { fiber: 2 }, note: 'Fiber twisted by hand.' },
   {
     id: 'stone_axe',
     out: { item: 'stone_axe', count: 1 },
     cost: { stick: 2, stone: 3, cord: 1 },
     unlock: 'tools_stone',
-    note: 'A primeira ferramenta: derruba árvores.',
+    note: 'The first tool: cuts down trees.',
   },
   {
     id: 'stone_pickaxe',
     out: { item: 'stone_pickaxe', count: 1 },
     cost: { stick: 2, stone: 4, cord: 1 },
     unlock: 'tools_stone',
-    note: 'Abre a pedra: carvão e cobre.',
+    note: 'Opens the stone: coal and copper.',
   },
   {
     id: 'plank',
@@ -194,7 +194,7 @@ export const RECIPES: Recipe[] = [
     cost: { wood: 1 },
     station: 'workbench',
     requires: ['workbench'],
-    note: 'Madeira aplainada na bancada.',
+    note: 'Wood flattened at the workbench.',
   },
   {
     id: 'charcoal',
@@ -202,7 +202,7 @@ export const RECIPES: Recipe[] = [
     cost: { wood: 2 },
     station: 'campfire',
     requires: ['fire'],
-    note: 'Madeira queimada devagar na fogueira.',
+    note: 'Wood burned slowly at the campfire.',
   },
   {
     id: 'brick',
@@ -210,7 +210,7 @@ export const RECIPES: Recipe[] = [
     cost: { clay: 2 },
     station: 'furnace',
     requires: ['ceramics'],
-    note: 'Argila cozida no forno.',
+    note: 'Clay baked in the furnace.',
   },
   {
     id: 'copper_hammer',
@@ -218,7 +218,7 @@ export const RECIPES: Recipe[] = [
     cost: { copper_bar: 2, stick: 1 },
     station: 'workbench',
     requires: ['copper'],
-    note: 'O primeiro metal trabalhado a frio.',
+    note: 'The first metal worked cold.',
   },
   {
     id: 'copper_wire',
@@ -226,7 +226,7 @@ export const RECIPES: Recipe[] = [
     cost: { copper_bar: 1 },
     station: 'workbench',
     requires: ['copper'],
-    note: 'Fio esticado — o começo da eletricidade.',
+    note: 'Stretched wire — the start of electricity.',
   },
   {
     id: 'boat',
@@ -234,7 +234,7 @@ export const RECIPES: Recipe[] = [
     cost: { wood: 10, cord: 3 },
     station: 'workbench',
     requires: ['workbench'],
-    note: 'Chega às ilhas que ficam longe da costa.',
+    note: 'Reaches the islands far from the coast.',
   },
 ];
 
@@ -242,14 +242,14 @@ export interface BuildDef {
   id: string;
   name: string;
   cost: Record<string, number>;
-  /** Bloqueia passagem. */
+  /** Blocks movement. */
   blocks: boolean;
   station?: string;
   storage?: boolean;
   furnace?: boolean;
   light?: boolean;
   requires?: string[];
-  /** Descoberta liberada ao construir pela primeira vez. */
+  /** Discovery unlocked the first time you build it. */
   unlock?: string;
   desc: string;
 }
@@ -257,98 +257,98 @@ export interface BuildDef {
 export const BUILDS: BuildDef[] = [
   {
     id: 'campfire',
-    name: 'Fogueira',
+    name: 'Campfire',
     cost: { stick: 6, stone: 5 },
     blocks: false,
     station: 'campfire',
     light: true,
     unlock: 'fire',
-    desc: 'Luz, calor e carvão vegetal.',
+    desc: 'Light, heat and charcoal.',
   },
   {
     id: 'workbench',
-    name: 'Bancada',
+    name: 'Workbench',
     cost: { wood: 8, stone: 4 },
     blocks: true,
     station: 'workbench',
     requires: ['tools_stone'],
     unlock: 'workbench',
-    desc: 'Tábuas, baús e metal trabalhado.',
+    desc: 'Planks, chests and worked metal.',
   },
   {
     id: 'floor',
-    name: 'Piso de tábua',
+    name: 'Plank Floor',
     cost: { plank: 1 },
     blocks: false,
     requires: ['workbench'],
-    desc: 'Um chão firme para a base.',
+    desc: 'A firm floor for the base.',
   },
   {
     id: 'wall',
-    name: 'Parede de pedra',
+    name: 'Stone Wall',
     cost: { stone: 3 },
     blocks: true,
     requires: ['tools_stone'],
-    desc: 'Marca o território e bloqueia passagem.',
+    desc: 'Marks the land and blocks the way.',
   },
   {
     id: 'chest',
-    name: 'Baú',
+    name: 'Chest',
     cost: { plank: 8 },
     blocks: true,
     storage: true,
     requires: ['workbench'],
-    desc: 'Estoque compartilhado entre todos.',
+    desc: 'Stock shared by everyone.',
   },
   {
     id: 'furnace',
-    name: 'Forno',
+    name: 'Furnace',
     cost: { stone: 12, clay: 5 },
     blocks: true,
     furnace: true,
     light: true,
     requires: ['fire', 'workbench'],
     unlock: 'ceramics',
-    desc: 'Funde cobre e coze tijolos com combustível.',
+    desc: 'Smelts copper and bakes bricks with fuel.',
   },
 ];
 
-/** O que o forno aceita: entrada → saída. */
+/** What the furnace accepts: input → output. */
 export const SMELTS: Record<string, { out: string; time: number; label: string }> = {
-  copper_ore: { out: 'copper_bar', time: 4.5, label: 'Fundir cobre' },
-  clay: { out: 'brick', time: 3.5, label: 'Cozer tijolo' },
+  copper_ore: { out: 'copper_bar', time: 4.5, label: 'Smelt copper' },
+  clay: { out: 'brick', time: 3.5, label: 'Bake brick' },
 };
 
 export const FUELS = new Set(['coal', 'charcoal']);
 
 export const DISCOVERIES: Record<string, { name: string; era: number }> = {
-  tools_stone: { name: 'Pedra lascada', era: 1 },
-  fire: { name: 'Fogo', era: 2 },
-  workbench: { name: 'Bancada', era: 2 },
-  ceramics: { name: 'Cerâmica', era: 3 },
-  copper: { name: 'Cobre', era: 4 },
+  tools_stone: { name: 'Knapped stone', era: 1 },
+  fire: { name: 'Fire', era: 2 },
+  workbench: { name: 'Workbench', era: 2 },
+  ceramics: { name: 'Ceramics', era: 3 },
+  copper: { name: 'Copper', era: 4 },
 };
 
 export const ERAS = [
-  'Mãos',
-  'Pedra',
-  'Fogo',
-  'Cerâmica',
-  'Cobre',
+  'Hands',
+  'Stone',
+  'Fire',
+  'Ceramics',
+  'Copper',
   'Bronze',
-  'Ferro',
-  'Energia',
-  'Vapor',
-  'Eletricidade',
-  'Eletrônica',
+  'Iron',
+  'Power',
+  'Steam',
+  'Electricity',
+  'Electronics',
 ];
 
 export const ERA_DESC = [
-  'Você não tem nada. Cate o que o chão dá.',
-  'Machadinha e picareta: madeira e pedra.',
-  'Fogueira: luz, calor e carvão vegetal.',
-  'Forno: transformar argila e fundir metal.',
-  'Cobre: fios e martelo. O metal abre a próxima porta.',
+  'You have nothing. Pick up what the ground gives.',
+  'Hatchet and pickaxe: wood and stone.',
+  'Campfire: light, heat and charcoal.',
+  'Furnace: turn clay into bricks and smelt metal.',
+  'Copper: wire and hammer. Metal opens the next door.',
 ];
 
 export function itemName(id: string): string {

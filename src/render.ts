@@ -1,5 +1,5 @@
-/** Renderizador 2.5D: losangos no grid, objetos com altura e sombra longa.
- *  A regra é legibilidade: cada coisa importante tem silhueta própria. */
+/** 2.5D renderer: diamonds on the grid, objects with height and long shadows.
+ *  The rule is legibility: every important thing has its own silhouette. */
 import { HEIGHT_PX, SEA_LEVEL, TILE_H, TILE_W } from '../shared/constants.ts';
 import { BUILDS, NODES } from '../shared/data.ts';
 import {
@@ -26,21 +26,21 @@ const GROUND: Record<number, string[]> = {
   [TILE_ROCK]: ['#8a867a', '#959184', '#807c70', '#9d998c'],
 };
 
-/** Cor do mar por profundidade (0 = raso, 1 = fundo). */
+/** Sea color by depth (0 = shallow, 1 = deep). */
 const SEA_SHALLOW: [number, number, number] = [76, 134, 141];
 const SEA_DEEP: [number, number, number] = [20, 46, 62];
 
-/** Quanto o relevo é exagerado para virar pixels de altura. */
+/** How much the relief is exaggerated to become height pixels. */
 const RELIEF = HEIGHT_PX;
-/** Altura mínima (0..1) usada no render, para o fundo do mar não sumir. */
+/** Minimum height (0..1) used in the render, so the sea floor does not vanish. */
 const H_MIN = 0.12;
 
-/** Luz de noroeste a partir do gradiente de altura. */
+/** Northwest light from the height gradient. */
 function TERRACE_LIGHT(dx: number, dy: number): number {
   return Math.max(0.9, Math.min(1.08, 1 - (dx + dy) * 3.4));
 }
 
-/** Soma `delta` ao brilho de uma cor em formato rgb(). */
+/** Adds `delta` to the brightness of a color in rgb() format. */
 function toneRgb(rgb: string, delta: number): string {
   const m = rgb.match(/\d+/g);
   if (!m) return rgb;
@@ -82,7 +82,7 @@ interface RPoint {
 export class Renderer {
   private canvas: HTMLCanvasElement;
   private g: CanvasRenderingContext2D;
-  /** Camada do terreno: desenhada à parte e suavizada ao compor. */
+  /** Terrain layer: drawn apart and smoothed when composited. */
   private layer: HTMLCanvasElement;
   private lg: CanvasRenderingContext2D;
   private mainG: CanvasRenderingContext2D;
@@ -95,28 +95,28 @@ export class Renderer {
   hover: { x: number; y: number } | null = null;
   ghost: { kind: string; x: number; y: number; valid: boolean } | null = null;
   private interp = new Map<string, RPoint>();
-  /** Sombra do sol por tile (1 = sol, <1 = sombra). Recalculada por semente. */
+  /** Sun shadow per tile (1 = sun, <1 = shadow). Recalculated per seed. */
   private grain: CanvasPattern | null = null;
-  /** Cor base do chão por tile, já suavizada entre vizinhos. */
+  /** Base ground color per tile, already smoothed with neighbors. */
   private colorMap: Uint8Array | null = null;
-  // Altura dos vértices da malha (média dos tiles ao redor), para sombrear cada
-  // quadrilátero pela inclinação.
+  // Height of the mesh vertices (average of the tiles around them), to shade
+  // each quad by its slope.
   private gridE: Float32Array | null = null;
   private colorSeed = -1;
-  /** Versão do mundo recebido: muda a cada welcome, mesmo com a mesma semente. */
+  /** Received world version: changes on every welcome, even with the same seed. */
   private worldStamp = 0;
   private worldRef: number[] | null = null;
-  /** Versão do chão: muda quando alguém cava ou aterra. */
+  /** Ground version: changes when someone digs or fills. */
   private terrainVer = -1;
-  /** Luz suavizada do relevo por tile (evita facetas de 1 tile). */
+  /** Smoothed relief light per tile (avoids 1-tile facets). */
   private lightMap: Float32Array | null = null;
   private shadowMap: Float32Array | null = null;
   private shadowSeed = -1;
   private focused = false;
-  /** Chão em WebGL. Se não houver WebGL2, cai no desenho 2D por tile. */
+  /** Ground in WebGL. Without WebGL2 it falls back to the 2D per-tile draw. */
   private terrain: TerrainGL | null = null;
   private glFailed = false;
-  /** Média móvel do tempo de quadro, para ajustar a qualidade do chão. */
+  /** Moving average of the frame time, to adjust the ground quality. */
   private frameMs = 16;
   private qualityTick = 0;
 
@@ -124,12 +124,12 @@ export class Renderer {
     this.canvas = canvas;
     this.state = state;
     const ctx = canvas.getContext('2d', { alpha: false });
-    if (!ctx) throw new Error('canvas 2d indisponível');
+    if (!ctx) throw new Error('canvas 2d unavailable');
     this.g = ctx;
     this.mainG = ctx;
     this.layer = document.createElement('canvas');
     const lctx = this.layer.getContext('2d');
-    if (!lctx) throw new Error('camada 2d indisponível');
+    if (!lctx) throw new Error('2d layer unavailable');
     this.lg = lctx;
     this.resize();
     window.addEventListener('resize', () => this.resize());
@@ -151,7 +151,7 @@ export class Renderer {
     this.focused = true;
   }
 
-  /** O mapa cresceu: a câmera e os personagens andam junto com a grade. */
+  /** The map grew: the camera and the characters move with the grid. */
   shift(addL: number, addT: number): void {
     if (!addL && !addT) return;
     this.camera.x += addL;
@@ -166,7 +166,7 @@ export class Renderer {
     this.camera.zoom = Math.max(0.7, Math.min(1.9, this.camera.zoom * (1 + delta)));
   }
 
-  /** Pixels de altura projetados para um tile (relevo exagerado de propósito). */
+  /** Height pixels projected for a tile (relief exaggerated on purpose). */
   private hpx(tx: number, ty: number): number {
     const w = this.state.w;
     const hs = this.state.heights;
@@ -177,7 +177,7 @@ export class Renderer {
     return Math.max(0, h - H_MIN) * RELIEF * this.camera.pitch * this.camera.zoom;
   }
 
-  /** Altura (px) em qualquer ponto contínuo, interpolada entre tiles. */
+  /** Height (px) at any continuous point, interpolated between tiles. */
   private hpxAt(x: number, y: number): number {
     const tx = Math.floor(x);
     const ty = Math.floor(y);
@@ -190,7 +190,7 @@ export class Renderer {
     return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy;
   }
 
-  /** Base do tile (sem altura): usada para converter tela → tile. */
+  /** Tile base (no height): used to convert screen → tile. */
   private baseScreen(tx: number, ty: number): RPoint {
     const z = this.camera.zoom;
     const x = tx + 0.5 - this.camera.x;
@@ -211,7 +211,7 @@ export class Renderer {
     return { x: this.cx + (dx - dy) * HW * z, y: this.cy + (dx + dy) * HH * z - this.hpxAt(x, y) };
   }
 
-  /** Converte coordenadas de tela (CSS px) em tile, considerando o relevo. */
+  /** Converts screen coordinates (CSS px) to a tile, taking the relief into account. */
   screenToTile(px: number, py: number): { x: number; y: number } {
     const z = this.camera.zoom;
     const pick = (lift: number): { x: number; y: number } => {
@@ -222,8 +222,8 @@ export class Renderer {
         y: Math.floor(this.camera.y + (v - u) / 2),
       };
     };
-    // O tile é desenhado deslocado para cima pela própria altura. Chutamos sem
-    // altura e corrigimos a cada passo: o ponto fixo costuma fechar em 2 voltas.
+    // The tile is drawn shifted up by its own height. We guess without height
+    // and correct on each step: the fixed point usually settles in 2 rounds.
     let t = pick(0);
     for (let i = 0; i < 5; i++) {
       const lift = this.hpxAt(t.x + 0.5, t.y + 0.5);
@@ -260,8 +260,8 @@ export class Renderer {
     this.cy = ch / 2;
     this.time += dt;
 
-    // Terreno numa camada própria: ao compor com um blur mínimo as emendas
-    // entre tiles somem e o chão ganha textura de pintura, não de grade.
+    // Terrain on its own layer: a minimal blur when compositing hides the seams
+    // between tiles and gives the ground a painted texture, not a grid.
     this.lg.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.lg.clearRect(0, 0, cw, ch);
     this.lg.fillStyle = '#0d110b';
@@ -269,7 +269,7 @@ export class Renderer {
 
     if (!this.state.tiles.length) return;
 
-    // Câmera segue o personagem com suavidade.
+    // The camera follows the character smoothly.
     const you = this.state.you();
     if (you) {
       const target = this.interp.get(you.id) ?? { x: you.x, y: you.y };
@@ -285,11 +285,11 @@ export class Renderer {
     }
 
     const z = this.camera.zoom;
-    // Faixa visível de tiles. O relevo desloca o desenho para cima, então
-    // expandimos a janela por uma margem fixa em vez de calcular exato.
-    // Faixa visível calculada na projeção *sem* relevo: a altura só desloca o
-    // desenho para cima, então uma margem fixa cobre a diferença. Usar
-    // screenToTile aqui daria voltas erradas em cima de morros.
+    // Visible tile band. The relief moves the drawing up, so we expand the
+    // window by a fixed margin instead of computing it exactly.
+    // Visible band computed in the projection *without* relief: height only
+    // moves the drawing up, so a fixed margin covers the difference. Using
+    // screenToTile here would take wrong turns on top of hills.
     const flat = (px: number, py: number): RPoint => {
       const u = (px - this.cx) / (HW * z);
       const v = (py - this.cy) / (HH * z);
@@ -304,8 +304,8 @@ export class Renderer {
     const minY = clampY(Math.min(...corners.map((c) => c.y)) - pad);
     const maxY = clampY(Math.max(...corners.map((c) => c.y)) + pad);
 
-    // Mundo novo (reconexão, restart do servidor): joga fora tudo o que foi
-    // derivado do relevo antigo. Sem isso o chão ficava com as alturas velhas.
+    // New world (reconnect, server restart): drop everything derived from the
+    // old relief. Without this the ground kept the old heights.
     if (this.state.heights !== this.worldRef || this.state.terrainVer !== this.terrainVer) {
       this.worldRef = this.state.heights;
       this.terrainVer = this.state.terrainVer;
@@ -320,7 +320,7 @@ export class Renderer {
     this.ensureShadows();
     this.ensureColors();
     this.ensureGrid();
-    // ---------- terreno (WebGL) ----------
+    // ---------- terrain (WebGL) ----------
     let usedGL = false;
     if (!this.glFailed) {
       if (!this.terrain) {
@@ -328,7 +328,7 @@ export class Renderer {
         if (!this.terrain.ok) this.glFailed = true;
       }
       if (this.terrain && this.terrain.ok) {
-        // Qualidade do chão acompanha o aparelho: cai em GPU fraca, sobe em GPU boa.
+        // Ground quality follows the device: drops on a weak GPU, rises on a good one.
         this.frameMs = this.frameMs * 0.92 + Math.min(120, dt * 1000) * 0.08;
         if (++this.qualityTick >= 45) {
           this.qualityTick = 0;
@@ -362,10 +362,10 @@ export class Renderer {
 
     if (!usedGL) {
     this.g = this.lg;
-    // ---------- terreno ----------
-    // Ordem isométrica: soma (x+y) crescente desenha de trás para frente.
-    // Cada tile é uma coluna: face de topo + duas encostas visíveis.
-    // Limites inteiros: com frações a faixa de cada diagonal ficava vazia.
+    // ---------- terrain ----------
+    // Isometric order: growing (x+y) draws from back to front.
+    // Each tile is a column: top face + two visible slopes.
+    // Integer bounds: with fractions the band of each diagonal stayed empty.
     const ix0 = Math.floor(minX);
     const ix1 = Math.ceil(maxX);
     const iy0 = Math.floor(minY);
@@ -379,8 +379,8 @@ export class Renderer {
       }
     }
 
-    // Grão fino por cima do terreno: quebra o "chapado" das cores e disfarça
-    // as emendas entre tiles.
+    // Fine grain over the terrain: breaks the flat look of the colors and hides
+    // the seams between tiles.
     this.ensureGrain();
     if (this.grain) {
       g.save();
@@ -391,24 +391,24 @@ export class Renderer {
       g.restore();
     }
 
-    // Névoa do horizonte: o terreno distante perde contraste.
+    // Horizon haze: distant terrain loses contrast.
     const fog = g.createLinearGradient(0, 0, 0, ch * 0.55);
     fog.addColorStop(0, 'rgba(12,18,14,0.3)');
     fog.addColorStop(1, 'rgba(12,18,14,0)');
     g.fillStyle = fog;
     g.fillRect(0, 0, cw, ch * 0.55);
 
-    // Vinheta quente: fecha o quadro e dá clima de fim de tarde.
+    // Warm vignette: closes the frame and gives a late-afternoon mood.
     const vig = g.createRadialGradient(cw / 2, ch / 2, Math.min(cw, ch) * 0.32, cw / 2, ch / 2, Math.max(cw, ch) * 0.78);
     vig.addColorStop(0, 'rgba(0,0,0,0)');
     vig.addColorStop(1, 'rgba(8,12,8,0.38)');
     g.fillStyle = vig;
     g.fillRect(0, 0, cw, ch);
 
-    // Volta ao canvas principal, compondo o terreno suavizado.
+    // Back to the main canvas, compositing the smoothed terrain.
     this.g = this.mainG;
-    // Uma suavização mínima na composição disfarça as emendas de 1 px entre
-    // quadriláteros e dá ao chão um aspecto pintado.
+    // A minimal blur on the composite hides the 1 px seams between quads and
+    // gives the ground a painted look.
     g.save();
     g.filter = `blur(${Math.max(0.6, 1.0 * z).toFixed(2)}px)`;
     g.drawImage(this.layer, 0, 0, cw, ch);
@@ -416,9 +416,9 @@ export class Renderer {
     }
 
 
-    // ---------- covas ----------
-    // O chão desce de verdade na malha; este desenho dá a borda e a sombra que
-    // fazem o buraco ser lido como buraco, e não como uma mancha escura.
+    // ---------- pits ----------
+    // The ground really goes down in the mesh; this drawing adds the edge and
+    // shadow that make the hole read as a hole, not as a dark stain.
     if (this.state.cuts.length) {
       const cx0 = Math.max(0, Math.floor(minX));
       const cx1 = Math.min(this.state.w - 1, Math.ceil(maxX));
@@ -432,7 +432,7 @@ export class Renderer {
       }
     }
 
-    // ---------- destaque do tile ----------
+    // ---------- tile highlight ----------
     if (this.hover) {
       const p = this.tileScreen(this.hover.x, this.hover.y);
       this.diamond(g, p.x, p.y);
@@ -453,7 +453,7 @@ export class Renderer {
       g.stroke();
     }
 
-    // ---------- objetos ordenados por profundidade ----------
+    // ---------- objects sorted by depth ----------
     type Drawable = { d: number; f: () => void };
     const list: Drawable[] = [];
     const margin = 130;
@@ -495,7 +495,7 @@ export class Renderer {
       });
     }
 
-    // Fantasma de construção por cima do chão.
+    // Building ghost over the ground.
     if (this.ghost) {
       const gp = this.tileScreen(this.ghost.x, this.ghost.y);
       list.push({
@@ -522,7 +522,7 @@ export class Renderer {
     list.sort((a, b) => a.d - b.d);
     for (const item of list) item.f();
 
-    // ---------- progresso de coleta ----------
+    // ---------- gather progress ----------
     for (const player of this.state.players.values()) {
       if (!player.act) continue;
       const node = this.state.nodes.get(player.act.nodeId);
@@ -547,7 +547,7 @@ export class Renderer {
       g.stroke();
     }
 
-    // Anel do jogador local.
+    // Local player ring.
     if (you) {
       const ip = this.interp.get(you.id);
       if (ip) {
@@ -561,11 +561,10 @@ export class Renderer {
     }
   }
 
-  /** Luz do sol vinda de noroeste: encostas a oeste/norte mais claras. */
   /**
-   * Cor base do chão, suavizada entre tiles vizinhos. Uma cor por tile sem
-   * suavização deixa o mapa com cara de tabuleiro; o borrão aqui transforma
-   * isso em manchas contínuas de vegetação.
+   * Base ground color, smoothed between neighbor tiles. One color per tile with
+   * no smoothing makes the map look like a board; the blur here turns that into
+   * continuous patches of vegetation.
    */
   private ensureColors(): void {
     if (this.colorMap && this.colorSeed === this.worldStamp) return;
@@ -591,7 +590,7 @@ export class Renderer {
         base[i * 3 + 2] = a[2] + (b[2] - a[2]) * mix;
       }
     }
-    // Duas passadas de média 3x3, só entre terra.
+    // Two 3x3 average passes, only between land tiles.
     let src = base;
     for (let pass = 0; pass < 2; pass++) {
       const dst = new Float32Array(w * h * 3);
@@ -625,7 +624,7 @@ export class Renderer {
       }
       src = dst;
     }
-    // Luz do relevo, também suavizada: gradiente de altura em raio largo.
+    // Relief light, also smoothed: height gradient at a wide radius.
     const rawLight = new Float32Array(w * h);
     for (let ty = 0; ty < h; ty++) {
       for (let tx = 0; tx < w; tx++) {
@@ -676,16 +675,16 @@ export class Renderer {
     this.colorSeed = this.worldStamp;
   }
   /**
-   * Altura em cada vértice da malha (média dos 4 tiles que se encontram ali).
-   * Serve para achar a inclinação de cada quadrilátero e sombreá-lo.
+   * Height at each mesh vertex (average of the 4 tiles that meet there).
+   * Used to find the slope of each quad and shade it.
    */
   private ensureGrid(): void {
     const w = this.state.w;
     const h = this.state.h;
     const gw = w + 1;
     if (this.gridE && this.gridE.length === gw * (h + 1)) return;
-    // As alturas chegam do servidor já com a praia em rampa e sem degraus, então
-    // o chão, os objetos e o personagem usam a mesma altura — nada flutua.
+    // Heights arrive from the server with the beach already ramped and no
+    // steps, so ground, objects and character use the same height: nothing floats.
     const gd = new Float32Array(gw * (h + 1));
     for (let gy = 0; gy <= h; gy++) {
       for (let gx = 0; gx <= w; gx++) {
@@ -719,7 +718,7 @@ export class Renderer {
     return `rgb(${Math.round(r)},${Math.round(g)},${Math.round(b)})`;
   }
 
-  /** Recalcula a sombra do sol quando o mundo muda. */
+  /** Recalculates the sun shadow when the world changes. */
   private ensureShadows(): void {
     if (this.shadowMap && this.shadowSeed === this.worldStamp) return;
     const w = this.state.w;
@@ -731,7 +730,7 @@ export class Renderer {
       for (let x = 0; x < w; x++) {
         const e = hs[y * w + x];
         let sh = 1;
-        // Sol a noroeste: a sombra cai para sudeste (+x/+y).
+        // Sun in the northwest: the shadow falls to the southeast (+x/+y).
         for (let k = 1; k <= 8; k++) {
           const sx = x - k;
           const sy = y - k;
@@ -823,9 +822,9 @@ export class Renderer {
     const t = this.state.tiles[ty * w + tx];
     if (t === undefined) return;
     const water = t === TILE_WATER;
-    // Projeta um vértice do grid (não o centro do tile). Na água, o vértice
-    // também sobe e desce: como tiles vizinhos compartilham o vértice, a
-    // ondulação corre pela superfície inteira em vez de tremer por tile.
+    // Projects a grid vertex (not the tile center). On water the vertex also
+    // moves up and down: since neighbor tiles share the vertex, the swell runs
+    // across the whole surface instead of shaking per tile.
     const P = (gx: number, gy: number): RPoint => {
       const ex = gx - this.camera.x;
       const ey = gy - this.camera.y;
@@ -835,8 +834,8 @@ export class Renderer {
         : 0;
       return {
         x: this.cx + (ex - ey) * HW * z,
-        // Mesma altura para água e terra: se a água média só os tiles de água,
-        // as duas superfícies não coincidem na margem e aparecem triângulos.
+        // Same height for water and land: if water averaged only water tiles,
+        // the two surfaces would not meet at the shore and triangles would show.
         y: this.cy + (ex + ey) * HH * z - this.gridH(gx, gy, false, cache) - swell,
       };
     };
@@ -844,8 +843,8 @@ export class Renderer {
     const q1 = P(tx + 1, ty);
     const q2 = P(tx + 1, ty + 1);
     const q3 = P(tx, ty + 1);
-    // Empurra cada canto ~0.7 px para fora do centro: os quadriláteros passam a
-    // se sobrepor de leve e a emenda de antisserrilhado some (era ela a grade).
+    // Pushes each corner ~0.7 px away from the center: the quads overlap
+    // slightly and the antialias seam disappears (that seam was the grid).
     const gcx = (q0.x + q1.x + q2.x + q3.x) * 0.25;
     const gcy = (q0.y + q1.y + q2.y + q3.y) * 0.25;
     const grow = (p: RPoint): RPoint => {
@@ -860,8 +859,8 @@ export class Renderer {
     const d = grow(q3);
 
     if (water) {
-      // Profundidade média dos vizinhos: a água fica com faixas suaves em vez
-      // de um xadrez de tons por tile.
+      // Average depth of the neighbors: water gets soft bands instead of a
+      // checkerboard of tones per tile.
       let sum = 0;
       let n = 0;
       for (let dy = -1; dy <= 1; dy++) {
@@ -876,13 +875,13 @@ export class Renderer {
         }
       }
       const e = n ? sum / n : (this.state.heights[ty * w + tx] ?? 0);
-      // Rio = água acima do nível do mar; o mar abre do raso ao fundo.
+      // River = water above sea level; the sea goes from shallow to deep.
       const isRiver = e > SEA_LEVEL + 0.012;
       const depth = isRiver ? 0.35 : Math.max(0, Math.min(1, (SEA_LEVEL - e) * 5.5));
       const base = isRiver
         ? mixRgb([58, 122, 122], [40, 96, 104], 0.4)
         : mixRgb(SEA_SHALLOW, SEA_DEEP, depth);
-      // Caustica: brilho que percorre a superfície (fase contínua no mundo).
+      // Caustics: brightness that travels over the surface (continuous phase in the world).
       const c1 = Math.sin((tx + ty) * 0.9 - this.time * 2.2);
       const c2 = Math.sin((tx - ty) * 1.35 + this.time * 1.5);
       const caustic = Math.round((c1 * 0.5 + c2 * 0.5) * 4.5);
@@ -895,8 +894,8 @@ export class Renderer {
       g.closePath();
       g.fill();
 
-      // Margem: espuma só nas bordas que dão para terra. Desenhar o contorno
-      // inteiro de cada tile virava uma rede de linhas sobre a água.
+      // Shore: foam only on edges that face land. Drawing the whole outline of
+      // every tile turned into a net of lines over the water.
       const landAt = (nx: number, ny: number): boolean => {
         if (nx < 0 || ny < 0 || nx >= w || ny >= this.state.h) return true;
         return this.state.tiles[ny * w + nx] !== TILE_WATER;
@@ -919,12 +918,12 @@ export class Renderer {
         g.stroke();
       }
 
-      // Com o zoom afastado esses detalhes somem no tamanho de 2 px, então só
-      // desenhamos quando aparecem — é o que segura o fps no celular.
+      // When zoomed out these details shrink to 2 px, so we draw them only when
+      // they show: this is what keeps the fps up on a phone.
       if (z < 0.8) return;
 
-      // Brilho que desliza pela água: uma faixa curta por tile, com a fase
-      // amarrada à posição no mundo, então o brilho "corre" sem piscar.
+      // Glitter that slides over the water: a short band per tile, with the
+      // phase tied to the world position, so the glitter "runs" without blinking.
       const glide = ((tx * 0.37 + ty * 0.23 + this.time * 0.32) % 1 + 1) % 1;
       const gx0 = a.x + (c.x - a.x) * glide;
       const gy0 = a.y + (c.y - a.y) * glide;
@@ -939,7 +938,7 @@ export class Renderer {
       g.quadraticCurveTo(gx0, gy0 + 2 * z, gx0 + ex0, gy0 + ey0);
       g.stroke();
 
-      // Pontinhos de sol: pequenos reflexos que aparecem e somem.
+      // Sun specks: small glints that appear and vanish.
       const twinkle = Math.sin(this.time * 3.1 + tx * 2.3 + ty * 1.7);
       if (twinkle > 0.86) {
         g.fillStyle = `rgba(248,255,250,${((twinkle - 0.86) * 0.9).toFixed(3)})`;
@@ -950,9 +949,9 @@ export class Renderer {
       return;
     }
 
-    // Inclinação do quadrilátero: a luz vem do noroeste, então encostas que
-    // olham para lá ficam claras e as que viram para o sudeste escurecem.
-    // Sem isso todo tile tem o mesmo tom e o relevo some.
+    // Quad slope: light comes from the northwest, so slopes that face that way
+    // stay bright and those facing southeast get dark. Without this every tile
+    // has the same tone and the relief disappears.
     let slopeShade = 1;
     const gd = this.gridE;
     if (gd) {
@@ -978,7 +977,7 @@ export class Renderer {
 
   }
 
-  /** Recalcula a sombra do sol quando o mundo muda. */
+  /** Draws a soft ground shadow for an object. */
   private shadow(sx: number, sy: number, rx: number, ry: number): void {
     const g = this.g;
     g.fillStyle = 'rgba(18,24,14,0.26)';
@@ -1362,7 +1361,7 @@ export class Renderer {
     g.restore();
   }
 
-  /** Cova: fundo escuro, parede de terra e borda iluminada. */
+  /** Pit: dark bottom, dirt wall and lit edge. */
   private drawPit(tx: number, ty: number, cut: number): void {
     const g = this.g;
     const z = this.camera.zoom;
@@ -1370,10 +1369,10 @@ export class Renderer {
     const rock = this.state.tiles[ty * this.state.w + tx] === TILE_ROCK;
     const hw = HW * z;
     const hh = HH * z;
-    // Forma fecha nos 3 primeiros cortes; do quarto em diante só escurece.
+    // The shape closes in the first 3 cuts; from the fourth on it only darkens.
     const k = Math.min(1, cut / 3);
     const deep = Math.min(1, Math.max(0, (cut - 3) / 6));
-    // Parede interna: a metade de cima fica na sombra.
+    // Inner wall: the top half stays in shadow.
     g.beginPath();
     g.moveTo(p.x, p.y - hh * 0.02);
     g.lineTo(p.x + hw * 0.84, p.y + hh * 0.1);
@@ -1384,8 +1383,8 @@ export class Renderer {
       ? `rgba(52,52,46,${Math.min(0.95, 0.32 + k * 0.25 + deep * 0.15)})`
       : `rgba(58,40,24,${Math.min(0.95, 0.3 + k * 0.28 + deep * 0.15)})`;
     g.fill();
-    // Degraus: cada 3 cortes ganha um anel de parede, então o poço fundo
-    // parece uma mina escavada em níveis, e não um losango preto.
+    // Steps: every 3 cuts adds a wall ring, so a deep pit looks like a mine dug
+    // in levels, not a black diamond.
     const steps = Math.min(3, Math.floor((cut - 1) / 3));
     for (let s = 0; s < steps; s++) {
       const t = (s + 1) / (steps + 1);
@@ -1403,7 +1402,7 @@ export class Renderer {
       g.lineWidth = Math.max(1, 1.3 * z);
       g.stroke();
     }
-    // Fundo: mais fundo, mais escuro e menor.
+    // Bottom: deeper, darker and smaller.
     g.beginPath();
     const bottom = Math.max(0.16, 0.34 + k * 0.18 - deep * 0.08);
     g.moveTo(p.x, p.y - hh * (0.16 + k * 0.2 + deep * 0.1));
@@ -1413,7 +1412,7 @@ export class Renderer {
     g.closePath();
     g.fillStyle = rock ? 'rgba(20,20,18,0.92)' : 'rgba(24,16,10,0.92)';
     g.fill();
-    // Borda de cima recebendo luz: vende a profundidade.
+    // Top edge catching light: sells the depth.
     g.strokeStyle = rock ? 'rgba(176,172,156,0.4)' : 'rgba(202,168,118,0.4)';
     g.lineWidth = Math.max(1, 1.6 * z);
     g.beginPath();
@@ -1424,9 +1423,9 @@ export class Renderer {
   }
 
   /**
-   * Personagem em 2.5D. Ele vira para onde anda (ou para o recurso que coleta),
-   * anda com passada alternada e balanço de corpo, respira parado e golpeia
-   * com uma ferramenta enquanto coleta ou cava.
+   * 2.5D character. It faces where it walks (or the resource it gathers),
+   * moves with alternating steps and body sway, breathes when idle and swings
+   * a tool while gathering or digging.
    */
   private drawPlayer(
     player: PlayerInfo,
@@ -1443,19 +1442,19 @@ export class Renderer {
     const color = player.color;
     const t = this.time;
     const digging = act?.kind === 'dig';
-    // No barco o personagem flutua no plano da água, não no fundo do mar.
+    // In the boat the character floats at the water plane, not on the sea floor.
     if (player.boat) {
       p.y = this.baseScreen(x, y).y - (SEA_LEVEL - H_MIN) * RELIEF * this.camera.pitch * z;
     }
 
-    // Direção na tela: (x − y) vai para a direita, (x + y) vem para a câmera.
+    // Screen direction: (x − y) goes right, (x + y) comes toward the camera.
     const fx = player.dx - player.dy;
     const fd = player.dx + player.dy;
     const side = Math.max(-1, Math.min(1, fx * 1.2));
     const face = Math.max(0, Math.min(1, (fd + 0.9) / 1.8));
 
-    // Passada: um pé sobe enquanto o outro fica no chão; o corpo sobe duas
-    // vezes por ciclo (um toque por pé).
+    // Stride: one foot rises while the other stays on the ground; the body
+    // rises twice per cycle (one touch per foot).
     const walking = player.moving && !act;
     const strideT = t * 9.4 + phase;
     const stride = walking ? Math.sin(strideT) : 0;
@@ -1466,7 +1465,7 @@ export class Renderer {
     const bodyY = p.y - 16 * z + bob;
     const headY = bodyY - 9.4 * z;
 
-    // Golpe: o corpo avança na direção do recurso (ou do chão que ele cava).
+    // Swing: the body moves toward the resource (or the ground it digs).
     const aimP = digging
       ? this.tileScreen(act?.x ?? x, act?.y ?? y)
       : node
@@ -1479,21 +1478,21 @@ export class Renderer {
     const bx = p.x + (toolAct ? Math.cos(aim) * hit * 2.2 * z : 0);
     const by = bodyY + (toolAct ? Math.sin(aim) * hit * 1.1 * z : 0);
 
-    // ---------- sombra ----------
+    // ---------- shadow ----------
     const lift = Math.max(0, -bobWalk) / (1.7 * z);
     g.fillStyle = `rgba(16,20,11,${(0.3 - lift * 0.09).toFixed(3)})`;
     g.beginPath();
     g.ellipse(p.x + 2 * z, p.y + 2 * z, (9 - lift) * z, (4.2 - lift * 0.5) * z, 0, 0, Math.PI * 2);
     g.fill();
 
-    // ---------- poeira e lascas do golpe ----------
+    // ---------- dust and chips from the swing ----------
     if (toolAct && aimP) {
       g.fillStyle = `rgba(214,196,158,${(0.14 * (1 - hit * 0.7)).toFixed(3)})`;
       g.beginPath();
       g.ellipse(aimP.x, aimP.y - 2 * z, (7 + hit * 5) * z, (3 + hit * 2) * z, 0, 0, Math.PI * 2);
       g.fill();
       if (hit > 0.05) {
-        // clarão do impacto: o golpe tem que ser legível de longe
+        // impact flash: the swing must read from far away
         g.strokeStyle = `rgba(255,238,190,${(0.55 * hit).toFixed(3)})`;
         g.lineWidth = 2 * z;
         g.beginPath();
@@ -1525,7 +1524,7 @@ export class Renderer {
       }
     }
 
-    // poeira do passo: aparece quando um pé toca o chão
+    // footstep dust: appears when a foot touches the ground
     if (walking && Math.abs(stride) < 0.3) {
       g.fillStyle = `rgba(216,204,170,${(0.18 * (1 - Math.abs(stride) / 0.3)).toFixed(3)})`;
       g.beginPath();
@@ -1533,7 +1532,7 @@ export class Renderer {
       g.fill();
     }
 
-    // ---------- barco ----------
+    // ---------- boat ----------
     if (player.boat) {
       const hw = 12.5 * z;
       const hh = 6.2 * z;
@@ -1561,7 +1560,7 @@ export class Renderer {
       g.stroke();
     }
 
-    // ---------- pernas ----------
+    // ---------- legs ----------
     const drawLeg = (ox: number, foot: number, liftUp: number): void => {
       const hx = bx + ox;
       g.strokeStyle = '#4a4030';
@@ -1579,7 +1578,7 @@ export class Renderer {
     drawLeg(-2.9 * z, -stride * 3.9 * z, Math.max(0, -stride) * 3 * z);
     drawLeg(2.9 * z, stride * 3.9 * z, Math.max(0, stride) * 3 * z);
 
-    // ---------- manto ----------
+    // ---------- cloak ----------
     const hemY = by + 9.6 * z;
     g.fillStyle = color;
     g.beginPath();
@@ -1605,27 +1604,27 @@ export class Renderer {
     g.beginPath();
     g.ellipse(bx, by + 3.4 * z, 6.5 * z, 4.2 * z, 0, 0, Math.PI);
     g.fill();
-    // cinto
+    // belt
     g.strokeStyle = 'rgba(46,34,22,0.7)';
     g.lineWidth = 1.5 * z;
     g.beginPath();
     g.moveTo(bx - 6.2 * z, by + 3.4 * z);
     g.quadraticCurveTo(bx, by + 5.2 * z, bx + 6.2 * z, by + 3.4 * z);
     g.stroke();
-    // luz de noroeste
+    // northwest light
     g.strokeStyle = 'rgba(255,246,214,0.2)';
     g.lineWidth = 1.6 * z;
     g.beginPath();
     g.arc(bx, by - 1 * z, 5.9 * z, Math.PI * 1.1, Math.PI * 1.5);
     g.stroke();
-    // contorno
+    // outline
     g.strokeStyle = 'rgba(20,24,16,0.5)';
     g.lineWidth = 1.1 * z;
     g.beginPath();
     g.ellipse(bx, by - 1 * z, 6.5 * z, 7.4 * z, 0, 0, Math.PI * 2);
     g.stroke();
 
-    // ---------- braços ----------
+    // ---------- arms ----------
     const shY = by - 3.4 * z;
     const armSw = stride * 3.2 * z;
     let hx1 = bx - 7.2 * z - armSw;
@@ -1654,11 +1653,11 @@ export class Renderer {
     drawArm(bx - 5.4 * z, shY, hx1, hy1);
     drawArm(bx + 5.4 * z, shY, hx2, hy2);
 
-    // ferramenta na mão da frente: sobe no alto e desce no golpe
+    // tool in the front hand: rises high and comes down on the swing
     if (toolAct) {
       g.save();
       g.translate(hx2, hy2);
-      // a ferramenta aponta para o recurso; no golpe ela desce com força
+      // the tool points at the resource; on the swing it comes down hard
       g.rotate(aim - 0.55 + swing * 0.75);
       g.strokeStyle = '#9a7448';
       g.lineWidth = 2.4 * z;
@@ -1681,8 +1680,8 @@ export class Renderer {
       g.restore();
     }
 
-    // ---------- cabeça ----------
-    // pescoço
+    // ---------- head ----------
+    // neck
     g.fillStyle = '#cf9f78';
     g.beginPath();
     g.rect(bx - 1.7 * z, headY + 2.6 * z, 3.4 * z, 2.6 * z);
@@ -1691,7 +1690,7 @@ export class Renderer {
     g.beginPath();
     g.arc(bx + side * 0.5 * z, headY - 0.6 * z, 5 * z, 0, Math.PI * 2);
     g.fill();
-    // brilho do cabelo: sem isso a cabeça de costas vira uma bola preta
+    // hair highlight: without it the head from behind becomes a black ball
     g.strokeStyle = 'rgba(158,126,90,0.5)';
     g.lineWidth = 1.5 * z;
     g.beginPath();
@@ -1701,7 +1700,7 @@ export class Renderer {
     g.beginPath();
     g.ellipse(bx + side * 0.7 * z, headY + 0.5 * z, 4.2 * z, 4.1 * z, 0, 0, Math.PI * 2);
     g.fill();
-    // franja: cobre mais a cabeça quando ele está de costas
+    // bangs: cover more of the head when seen from behind
     g.fillStyle = '#463423';
     g.beginPath();
     g.arc(
@@ -1739,11 +1738,11 @@ export class Renderer {
       g.stroke();
     }
 
-    // ---------- nome ----------
+    // ---------- name ----------
     g.font = `${Math.round(11 * z)}px ui-sans-serif, system-ui, sans-serif`;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    const label = isYou ? `${player.name} (você)` : player.name;
+    const label = isYou ? `${player.name} (you)` : player.name;
     const w = g.measureText(label).width;
     g.fillStyle = 'rgba(12,15,9,0.66)';
     g.beginPath();

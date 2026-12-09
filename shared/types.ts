@@ -1,4 +1,4 @@
-/** Estado e mensagens trocadas entre cliente e servidor. */
+/** State and messages exchanged between client and server. */
 
 export type Inventory = Record<string, number>;
 
@@ -9,29 +9,29 @@ export const TILE_FOREST = 3;
 export const TILE_ROCK = 4;
 export const TILE_HILL = 5;
 
-export const TILE_NAMES = ['Água', 'Areia', 'Campo', 'Floresta', 'Rocha', 'Morro'];
+export const TILE_NAMES = ['Water', 'Sand', 'Field', 'Forest', 'Rock', 'Hill'];
 
 export interface NodeInfo {
   id: number;
   type: string;
   x: number;
   y: number;
-  /** Coletado: volta depois de `regrowAt`. */
+  /** Gathered: comes back after `regrowAt`. */
   gone: boolean;
   regrowAt: number;
 }
 
 export interface ActInfo {
   kind: 'gather' | 'dig';
-  /** -1 quando a ação é escavar. */
+  /** -1 when the action is digging. */
   nodeId: number;
   progress: number;
-  /** Alvo da escavação, em tiles. */
+  /** Dig target, in tiles. */
   x?: number;
   y?: number;
 }
 
-/** Um tile do chão que mudou (cova, aterro ou veio exposto). */
+/** A ground tile that changed (pit, fill or exposed vein). */
 export interface TerrainEdit {
   i: number;
   h: number;
@@ -48,7 +48,7 @@ export interface PlayerInfo {
   dx: number;
   dy: number;
   moving: boolean;
-  /** No barco: só anda na água. */
+  /** In the boat: it only moves on water. */
   boat: boolean;
   act: ActInfo | null;
 }
@@ -80,7 +80,7 @@ export interface ChatMsg {
   ts: number;
 }
 
-/** O mapa cresceu: novas dimensões e novo canto do mundo. */
+/** The map grew: new dimensions and a new world corner. */
 export interface WorldMsg {
   w: number;
   h: number;
@@ -95,16 +95,16 @@ export interface WelcomeMsg {
   seed: number;
   w: number;
   h: number;
-  /** Coordenada do mundo do canto (0,0) da grade. */
+  /** World coordinate of the grid corner (0,0). */
   ox: number;
   oy: number;
-  /** Nascimento em coordenadas do mundo. */
+  /** Spawn in world coordinates. */
   spawnX: number;
   spawnY: number;
   tiles: number[];
-  /** Altura do terreno por tile (0..1), usada pelo render 2.5D. */
+  /** Terrain height per tile (0..1), used by the 2.5D render. */
   heights: number[];
-  /** Cortes de escavação por tile (0 = chão original). */
+  /** Dig cuts per tile (0 = original ground). */
   cuts: number[];
   nodes: NodeInfo[];
   structures: StructureInfo[];
@@ -120,10 +120,10 @@ export interface WelcomeMsg {
 export interface TickMsg {
   t: 'tick';
   players: PlayerInfo[];
-  /** O mapa cresceu: o cliente refaz o chão a partir da semente. */
+  /** The map grew: the client rebuilds the ground from the seed. */
   world?: WorldMsg;
   nodes?: NodeInfo[];
-  /** Tiles do chão alterados por escavação ou aterro. */
+  /** Ground tiles changed by digging or filling. */
   terrain?: TerrainEdit[];
   structures?: StructureInfo[];
   removed?: number[];

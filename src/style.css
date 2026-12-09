@@ -996,7 +996,7 @@ kbd {
   }
 }
 
-/* ---------- celular / toque ---------- */
+/* ---------- phone / touch ---------- */
 
 @media (pointer: coarse), (max-width: 760px) {
   #touch-actions {

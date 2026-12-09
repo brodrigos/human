@@ -1,10 +1,10 @@
-/** Geração procedural infinita: cada tile é calculado só pelas suas coordenadas
- *  do mundo. Assim o mapa pode crescer em qualquer direção: a faixa nova encaixa
- *  na antiga sem emenda, porque as duas usam a mesma conta.
+/** Infinite procedural generation: each tile is computed only from its world
+ *  coordinates. So the map can grow in any direction: the new band fits the old
+ *  one with no seam, because both use the same math.
  *
- *  O mundo é um oceano fundo com continentes, ilhas separadas por água (só dá
- *  para chegar de barco) e morros muito altos, com paredões, para as cavernas
- *  do futuro.
+ *  The world is a deep ocean with continents, islands cut off by water (you can
+ *  only reach them by boat) and very high hills with cliff walls, for the caves
+ *  of the future.
  */
 import { MAP_H, MAP_W, MAX_CUT, SEA_LEVEL, digHeight } from './constants.ts';
 import {
@@ -27,19 +27,19 @@ export interface World {
   w: number;
   h: number;
   tiles: number[];
-  /** Altura do terreno por tile (0 = nível do mar, abaixo disso é água). */
+  /** Terrain height per tile (0 = sea level, below that is water). */
   heights: number[];
   nodes: WorldNodeSeed[];
-  /** Veios escondidos sob o chão: só a escavação chega neles. */
+  /** Veins hidden under the ground: only digging reaches them. */
   buried: { x: number; y: number; type: string; depth: number }[];
-  /** Nascimento em coordenadas da grade atual. */
+  /** Spawn in coordinates of the current grid. */
   spawn: { x: number; y: number };
-  /** Coordenada do mundo do canto (0,0) da grade. */
+  /** World coordinate of the grid corner (0,0). */
   ox: number;
   oy: number;
 }
 
-/** Id estável de recurso: depende só do tile, nunca da ordem da lista. */
+/** Stable resource id: it depends only on the tile, never on list order. */
 export function nodeId(x: number, y: number): number {
   return (y + 1048576) * 2097152 + (x + 1048576);
 }
@@ -95,37 +95,37 @@ function fbm(seed: number, x: number, y: number, octaves = 4): number {
 }
 
 /**
- * Altura (0..1) de um tile pelas coordenadas do mundo.
- * `sx, sy` é o nascimento: perto dele o terreno é calmo, para o primeiro passo
- * ser simples; longe, valem continentes, ilhas e cordilheiras.
+ * Height (0..1) of a tile from its world coordinates.
+ * `sx, sy` is the spawn: near it the terrain is calm, so the first step is
+ * simple; far away, continents, islands and mountain ranges apply.
  */
 export function elevation(seed: number, x: number, y: number, sx: number, sy: number): number {
   const d = Math.hypot(x - sx, y - sy);
   const home = 1 - smoothstep(16, 34, d);
-  // Continentes largos e ilhas menores: a máscara de continente apaga as
-  // ilhas, então sobra mar de verdade entre uma terra e outra.
+  // Wide continents and smaller islands: the continent mask erases the
+  // islands, so real sea is left between one land and another.
   const cont = smoothstep(0.485, 0.55, fbm(seed + 101, x * 0.008, y * 0.008, 5));
   const isl = smoothstep(0.55, 0.62, fbm(seed + 307, x * 0.023, y * 0.023, 4)) * (1 - cont);
   const mass = Math.max(cont, isl, home);
-  // Cordilheira: ruído "ridged" com máscara de região montanhosa.
+  // Mountain range: ridged noise with a mountain-region mask.
   const ridge = Math.pow(1 - Math.abs(fbm(seed + 311, x * 0.04, y * 0.04, 4) * 2 - 1), 2);
   const mtnMask = smoothstep(0.49, 0.58, fbm(seed + 577, x * 0.016, y * 0.016, 3));
   const detail = fbm(seed + 1201, x * 0.085, y * 0.085, 3) - 0.5;
   const mountain = ridge * mtnMask * mass;
-  // O miolo da serra sobe num degrau curto: o flanco vira paredão. Só vale
-  // terra adentro — na praia a montanha levantaria o mar.
+  // The core of the range climbs in a short step: the flank becomes a cliff.
+  // It only applies inland — on the beach the mountain would lift the sea.
   const inland = smoothstep(0.78, 0.95, mass);
   const wall = smoothstep(0.52, 0.7, mountain);
   let e = mass * 0.4 + (mountain * 0.16 + wall * 0.4) * inland + detail * 0.05;
-  // Mar fundo: longe de qualquer massa de terra, o chão desce muito.
+  // Deep sea: far from any land mass, the ground drops a lot.
   e -= (1 - mass) * 0.34;
-  // Clareira de nascimento: plana e acima do mar, sem montanha em cima.
+  // Spawn clearing: flat and above the sea, with no mountain on top.
   const k = smoothstep(4, 11, d);
   e = 0.4 * (1 - k) + e * k;
   return Math.max(-0.25, Math.min(1, e));
 }
 
-/** Recurso de "kit inicial": anel fixo em volta do nascimento. */
+/** "Starter kit" resource: a fixed ring around the spawn. */
 function kitSpots(seed: number, sx: number, sy: number): Map<number, string> {
   const out = new Map<number, string>();
   const ring = ['stick', 'fiber', 'stone', 'stick', 'tree', 'fiber', 'stone', 'stick', 'tree', 'fiber'];
@@ -136,7 +136,7 @@ function kitSpots(seed: number, sx: number, sy: number): Map<number, string> {
     const y = Math.round(sy + Math.sin(a) * r);
     out.set(nodeId(x, y), ring[k]);
   }
-  // Primeiro carvão e primeiro cobre um pouco mais longe: a picareta ganha uso.
+  // First coal and first copper a little farther out: the pickaxe gets use.
   const ores: [string, number][] = [
     ['coal', 0.6],
     ['copper', 2.4],
@@ -167,7 +167,7 @@ export function generateWorld(
   const buried: { x: number; y: number; type: string; depth: number }[] = [];
   const kit = kitSpots(seed, spawnX, spawnY);
 
-  // Altura com uma borda de 1 tile: o litoral precisa ver o vizinho.
+  // Height with a 1-tile border: the coast needs to see its neighbor.
   const gw = w + 2;
   const gh = h + 2;
   const eh = new Float32Array(gw * gh);
@@ -204,11 +204,11 @@ export function generateWorld(
       tiles[i] = t;
       if (t === TILE_WATER) continue;
 
-      // Nascimento limpo: nenhum recurso em cima do primeiro passo.
+      // Clean spawn: no resource on top of the first step.
       const sd = Math.hypot(gx - spawnX, gy - spawnY);
       if (sd < 2.6) continue;
-      // Areia baixa (banco de areia) some na água suavizada do shader.
-      // Recurso ali ficaria boiando, então só a praia alta ganha recurso.
+      // Low sand (sandbar) fades into the smoothed water of the shader.
+      // A resource there would float, so only the high beach gets a resource.
       if (t === TILE_SAND && e < SEA_LEVEL + 0.05) continue;
 
       const id = nodeId(gx, gy);
@@ -217,8 +217,8 @@ export function generateWorld(
       if (!type) {
         const roll = hash2(seed, gx, gy, 33);
         if (t === TILE_GRASS) {
-          // Argila fica no campo atrás da praia: banco de areia no meio do mar
-          // não recebe recurso, então nada aparece boiando.
+          // Clay sits in the field behind the beach: a sandbar in the open sea
+          // gets no resource, so nothing appears floating.
           const inlandWater =
             wet(x + 2, y) || wet(x - 2, y) || wet(x, y + 2) || wet(x, y - 2);
           if (inlandWater && roll < 0.09) type = 'clay';
@@ -244,10 +244,10 @@ export function generateWorld(
           else if (roll < 0.145) type = 'iron';
         }
       }
-      // Coordenadas da grade (o id usa as do mundo, que não mudam ao crescer).
+      // Grid coordinates (the id uses world coordinates, which do not change as the map grows).
       if (type) nodes.push({ id, type, x, y });
 
-      // ---------- minério enterrado ----------
+      // ---------- buried ore ----------
       if (t !== TILE_ROCK && t !== TILE_HILL) continue;
       if (hash2(seed, gx, gy, 41) > 0.5) continue;
       const max = maxCutsAt(x, y);

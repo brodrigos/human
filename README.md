@@ -1,35 +1,35 @@
 # human
 
-Sandbox cooperativo visto de cima: um mapa compartilhado, alguns amigos e quase nada nas mãos. O servidor manda no mundo; todo mundo joga na mesma sala persistente, junta recursos, fabrica ferramentas, constrói uma base e escava o chão atrás de minério.
+Co-op top-down sandbox: one shared map, a few friends, and almost nothing in your hands. The server owns the world; everyone plays in the same persistent room, gathers resources, crafts tools, builds a base, and digs the ground looking for ore.
 
-Projeto em desenvolvimento (v0.1.2). A meta da primeira fase vai até o cobre.
+Work in progress (v0.1.3). The first phase goes up to copper.
 
-![jogador cavando perto de veios de carvão](docs/captura.png)
+![player digging near coal seams](docs/captura.png)
 
-## O que já existe
+## What is in the game
 
-- **Mapa infinito**: o mundo cresce conforme você explora. Cada lado ganha uma faixa nova quando alguém chega perto da borda.
-- **Ilhas e mar**: oceano fundo separa as terras. Só se chega às ilhas de barco; a pé a água bloqueia.
-- **Morros muito altos**, com paredões de rocha, já pensando nas cavernas dentro deles.
-- Mundo gerado com relevo contínuo, costa, floresta, morro e rocha.
-- Vários jogadores na mesma sala, com link de convite, chat e mundo salvo em disco.
-- Coleta de recursos com animação, ferramentas e tempo de trabalho.
-- Fabricação em cadeia: corda, machadinha, picareta, tábua, tijolo, carvão vegetal, barra de cobre, fio, martelo e barco.
-- **Barco**: atravessa o mar e chega às ilhas. Entra e sai com `V` ou com o botão **Barco**.
-- Construções: fogueira, bancada, piso, parede, baú compartilhado e forno que funde cobre.
-- Eras e descobertas: Mãos → Pedra → Fogo → Cerâmica → Cobre.
-- **Edição do terreno**: cava-se o chão tile a tile (até 10 cortes) e aterra-se com a terra que sai da cova.
-- **Minérios enterrados**: veios escondidos de carvão e cobre até 7 cortes de profundidade. Quanto mais fundo, maior o veio. Um sinal de prospecção avisa quando há veio por perto.
-- **Árvores e pedras com regra nova**: cortar uma árvore dá madeira e 3 mudas, mas ela não nasce de novo. A muda plantada vira outra árvore. Pedra solta e minério também não voltam.
-- Controle por teclado e mouse no desktop; no iPhone, toque, pinça para zoom e botões na tela.
+- **Endless map**: the world grows as you explore. Each side gains a new band when someone gets close to the edge.
+- **Islands and sea**: deep ocean separates the lands. You can only reach the islands by boat; on foot the water blocks you.
+- **Very tall hills** with rock walls, already made with caves inside them in mind.
+- World generated with continuous relief, coast, forest, hills and rock.
+- Several players in the same room, with an invite link, chat and a world saved on disk.
+- Resource gathering with animation, tools and work time.
+- Crafting chain: rope, stone hatchet, pickaxe, plank, brick, charcoal, copper bar, wire, hammer and boat.
+- **Boat**: crosses the sea and reaches the islands. Get in and out with `V` or the **Boat** button.
+- Buildings: campfire, workbench, floor, wall, shared chest and a furnace that smelts copper.
+- Eras and discoveries: Hands → Stone → Fire → Ceramics → Copper.
+- **Terrain editing**: dig the ground tile by tile (up to 10 cuts) and fill with the soil that comes out of the hole.
+- **Buried ore**: hidden coal and copper seams up to 7 cuts deep. The deeper the seam, the more ore it gives. A prospecting sign warns you when a seam is near.
+- **New rules for trees and stones**: cutting a tree gives wood and 3 saplings, but it does not grow back. A planted sapling becomes a new tree. Loose stone and ore do not come back either.
+- Keyboard and mouse on desktop; on iPhone, touch, pinch to zoom and on-screen buttons.
 
-## Requisitos
+## Requirements
 
-- Node.js 20 ou mais novo (testado com Node 24).
-- npm 10 ou mais novo.
-- Navegador com WebGL 2 (Chrome, Safari, Firefox). No iPhone, Safari atualizado.
+- Node.js 20 or newer (tested with Node 24).
+- npm 10 or newer.
+- A browser with WebGL 2 (Chrome, Safari, Firefox). On iPhone, an up-to-date Safari.
 
-## Instalar e rodar em desenvolvimento
+## Install and run in development
 
 ```bash
 git clone https://github.com/brodrigos/human.git
@@ -38,151 +38,152 @@ npm ci
 npm run dev
 ```
 
-Abra `http://localhost:3000`.
+Open `http://localhost:3000`.
 
-O `npm run dev` sobe dois processos:
+`npm run dev` starts two processes:
 
-| Processo | Porta | O que faz |
+| Process | Port | What it does |
 | --- | --- | --- |
-| Vite | 3000 | Serve o cliente e recarrega ao salvar. Encaminha `/ws` para o servidor. |
-| Servidor do jogo | 3001 | Simulação autoritativa, WebSocket em `/ws` e arquivos da pasta `data/`. |
+| Vite | 3000 | Serves the client and reloads on save. Forwards `/ws` to the server. |
+| Game server | 3001 | Authoritative simulation, WebSocket on `/ws` and files in the `data/` folder. |
 
-Para jogar no iPhone na mesma rede Wi-Fi, abra `http://IP-DO-SEU-COMPUTADOR:3000`. O Vite já escuta em `0.0.0.0`.
+To play on an iPhone on the same Wi-Fi network, open `http://YOUR-COMPUTER-IP:3000`. Vite already listens on `0.0.0.0`.
 
-## Build e produção
+## Build and production
 
 ```bash
-npm run build   # checa os tipos e gera o cliente em dist/
-npm start       # serve dist/ e o WebSocket na mesma porta
+npm run build   # checks the types and builds the client into dist/
+npm start       # serves dist/ and the WebSocket on the same port
 ```
 
-Por padrão o servidor usa a porta `3001`. Para trocar:
+By default the server uses port `3001`. To change it:
 
 ```bash
 PORT=8080 npm start
 ```
 
-Abra `http://localhost:8080`. Em produção, coloque um proxy reverso (Caddy, Nginx) na frente e encaminhe também o caminho `/ws`, com suporte a WebSocket. Sem isso o jogo abre, mas não conecta.
+Open `http://localhost:8080`. In production, put a reverse proxy (Caddy, Nginx) in front and forward the `/ws` path too, with WebSocket support. Without it the game opens but does not connect.
 
-O servidor tem um teste de vida em `GET /health`, que responde `{"ok":true,"rooms":[...]}`.
+The server has a health check at `GET /health`, which answers `{"ok":true,"rooms":[...]}`.
 
 ## Scripts
 
-| Comando | O que faz |
+| Command | What it does |
 | --- | --- |
-| `npm run dev` | Cliente e servidor juntos, com recarga. |
-| `npm run dev:client` | Só o Vite na porta 3000. |
-| `npm run dev:server` | Só o servidor, com recarga, na porta 3001. |
-| `npm run build` | `tsc --noEmit` e depois `vite build`. |
-| `npm start` | Servidor de produção, serve `dist/`. |
-| `npm run typecheck` | Só a checagem de tipos. |
+| `npm run dev` | Client and server together, with reload. |
+| `npm run dev:client` | Only Vite on port 3000. |
+| `npm run dev:server` | Only the server, with reload, on port 3001. |
+| `npm run build` | `tsc --noEmit` then `vite build`. |
+| `npm start` | Production server, serves `dist/`. |
+| `npm run typecheck` | Type check only. |
 
-## Variáveis de ambiente
+## Environment variables
 
-| Nome | Padrão | Uso |
+| Name | Default | Use |
 | --- | --- | --- |
-| `PORT` | `3001` | Porta HTTP e WebSocket do servidor de produção. |
+| `PORT` | `3001` | HTTP and WebSocket port of the production server. |
 
-## Salvamento do mundo
+## World saving
 
-Cada sala é salva em `data/rooms/<sala>.json` a cada 30 segundos e quando um jogador sai. O arquivo guarda a semente do mapa, o tamanho atual do mundo, os cortes de escavação, os veios já encontrados, as árvores plantadas, os recursos colhidos, as construções, as descobertas, os baús, os fornos, o barco e os inventários.
+Each room is saved to `data/rooms/<room>.json` every 30 seconds and when a player leaves. The file holds the map seed, the current world size, the dig cuts, the seams already found, the planted trees, the gathered resources, the buildings, the discoveries, the chests, the furnaces, the boat and the inventories.
 
-O mapa cresce no servidor e cada cliente refaz o chão novo a partir da mesma semente. Por isso o mundo continua igual para todo mundo, mesmo depois de crescer muito.
+The map grows on the server and each client rebuilds the new ground from the same seed. That keeps the world the same for everyone, even after it grows a lot.
 
-Para começar um mundo novo, apague o arquivo da sala com o servidor parado. A pasta `data/rooms/` está no `.gitignore`.
+To start a new world, delete the room file with the server stopped. The `data/rooms/` folder is in `.gitignore`.
 
-## Como jogar
+## How to play
 
-Ao abrir o jogo, digite um nome e uma sala. Use o botão **Copiar convite** para mandar o link da sala para os amigos: quem entrar pelo link cai no mesmo mundo.
+When the game opens, type a name and a room. Use the **Copy invite** button to send the room link to your friends: anyone who enters through the link lands in the same world.
 
-### Teclado e mouse
+### Keyboard and mouse
 
-| Controle | Ação |
+| Control | Action |
 | --- | --- |
-| `W A S D` ou setas | Andar |
-| Clique direito | Andar até um ponto |
-| Clique esquerdo | Coletar recurso · usar estrutura |
-| Rodinha | Zoom |
-| `C` | Fabricação |
-| `B` | Construir |
-| `E` | Modo cavar |
-| `R` | Modo aterrar |
-| `P` | Modo plantar |
-| `V` | Entrar ou sair do barco |
-| `Enter` | Conversar |
-| `Esc` | Fechar painel ou cancelar |
-| `H` | Ajuda |
+| `W A S D` or arrows | Walk |
+| Right click | Walk to a point |
+| Left click | Gather resource · use building |
+| Wheel | Zoom |
+| `C` | Crafting |
+| `B` | Build |
+| `E` | Dig mode |
+| `R` | Fill mode |
+| `P` | Plant mode |
+| `V` | Get in or out of the boat |
+| `Enter` | Chat |
+| `Esc` | Close panel or cancel |
+| `H` | Help |
 
-### Toque (iPhone)
+### Touch (iPhone)
 
-- Toque no chão para andar até o ponto, ou no recurso para coletar.
-- Arraste para rolar a câmera e use a pinça para o zoom.
-- Os botões **Fabricar**, **Construir**, **Cavar**, **Plantar**, **Barco**, **Chat** e **?** ficam na tela.
+- Tap the ground to walk there, or tap a resource to gather it.
+- Drag to pan the camera and pinch to zoom.
+- The **Craft**, **Build**, **Dig**, **Plant**, **Boat**, **Chat** and **?** buttons are on screen.
 
-### Cavar e achar minério
+### Digging and finding ore
 
-1. Faça uma picareta de pedra (gravetos, pedra e corda) para minerar rocha e veios.
-2. Toque em **Cavar** (ou aperte `E`) e toque num tile perto de você. Cada golpe desce o chão um pouco e rende **1 Terra** (ou **1 Pedra**, em chão de rocha).
-3. Ao cavar o primeiro nível, pode aparecer o aviso "Sinal de ... por perto". Cave os tiles ao redor para achar o veio.
-4. Quando o corte atinge a profundidade do veio, o tile vira rocha e rende o minério: carvão ou cobre.
-5. **Aterrar** (ou `R`) devolve um corte e gasta 1 Terra. A cova rasa volta ao nível original.
-6. Cada tile aceita até 10 cortes. O chão perto da água não desce mais, para a água não entrar: os poços fundos ficam no alto do morro.
-7. Veio fundo rende mais: veio de profundidade 3 ou mais dá 2 minérios por tile; de profundidade 6 ou mais dá 3. Cortes vizinhos e fundos formam uma trincheira para atravessar o morro.
+1. Make a stone pickaxe (sticks, stone and rope) to mine rock and seams.
+2. Tap **Dig** (or press `E`) and tap a tile near you. Each hit lowers the ground a little and gives **1 Soil** (or **1 Stone**, on rock ground).
+3. When you dig the first level, a "Sign of ... nearby" warning may appear. Dig the tiles around it to find the seam.
+4. When the cut reaches the depth of the seam, the tile turns into rock and gives the ore: coal or copper.
+5. **Filling** (or `R`) gives back one cut and costs 1 Soil. A shallow hole returns to its original level.
+6. Each tile takes up to 10 cuts. The ground near water stops going down, so the water does not come in: deep pits stay high on the hill.
+7. A deep seam gives more: a seam at depth 3 or more gives 2 ore per tile; at depth 6 or more it gives 3. Nearby deep cuts form a trench to cross the hill.
 
-### Árvores, pedras e mudas
+### Trees, stones and saplings
 
-- Uma árvore cortada dá 2 Madeira, 1 Graveto e 3 Mudas. Ela não nasce de novo.
-- Aperte `P` (ou toque em **Plantar**) e toque em campo, floresta ou morro vazio. Gasta 1 muda e nasce uma árvore.
-- Não dá para plantar em cova: aterre antes.
-- Pedra solta, carvão, cobre e ferro também não voltam depois de extraídos.
+- A cut tree gives 2 Wood, 1 Stick and 3 Saplings. It does not grow back.
+- Press `P` (or tap **Plant**) and tap empty grass, forest or hill. It costs 1 sapling and a tree grows.
+- You cannot plant in a hole: fill it first.
+- Loose stone, coal, copper and iron also do not come back after you take them.
 
-### Barco e ilhas
+### Boat and islands
 
-1. Faça uma bancada (8 Madeira e 4 Pedra).
-2. Fabrique um **Barco** na bancada: 10 Madeira e 3 Corda.
-3. Fique numa praia, com água a até 3 tiles, e aperte `V` (ou toque em **Barco**). Você entra no barco.
-4. No mar, ande com `W A S D`, com toque no mapa, ou clique com o botão direito. Coletar, cavar e construir ficam bloqueados enquanto você está no barco.
-5. Ao chegar numa ilha, aperte `V` de novo. Você desce no primeiro chão livre perto do barco.
-6. O barco fica no inventário: não se perde na água. Para voltar, entre de novo perto da margem.
+1. Make a workbench (8 Wood and 4 Stone).
+2. Craft a **Boat** at the workbench: 10 Wood and 3 Rope.
+3. Stand on a beach with water up to 3 tiles away and press `V` (or tap **Boat**). You get in the boat.
+4. At sea, walk with `W A S D`, by tapping the map, or by right-clicking. Gathering, digging and building are blocked while you are in the boat.
+5. When you reach an island, press `V` again. You step out on the first free ground near the boat.
+6. The boat stays in your inventory: it is not lost in the water. To go back, get in again near the shore.
 
-Ferro já aparece no mapa, mas pede picareta de bronze: fica para a próxima fase.
+Iron already appears on the map, but it needs a bronze pickaxe: that is for the next phase.
 
-## Estrutura do projeto
+## Project structure
 
 ```
-index.html          Página do jogo e textos da interface
-src/                Cliente
-  main.ts           Entrada, entrada do jogador, rede e modos
-  render.ts         Render isométrico 2.5D, jogador, covas e construções
-  state.ts          Estado local e aplicação dos ticks do servidor
-  ui.ts             Painéis, hotbar, chat, toasts e ajuda
-  net.ts            WebSocket com reconexão
-  style.css         Estilo da interface
-  terrainGL.ts      Camada WebGL do terreno
-server/             Servidor
-  index.ts          HTTP, WebSocket e laço de tick
-  sim.ts            Sala: mundo, jogadores, coleta, cavar, fabricação, save
-shared/             Código comum aos dois lados
-  constants.ts      Constantes de simulação e alcances
-  data.ts           Itens, receitas, construções, eras
-  types.ts          Tipos e mensagens cliente/servidor
-  worldgen.ts       Geração do mundo, relevo e veios enterrados
-docs/captura.png    Imagem usada neste README
+index.html          Game page and interface text
+src/                Client
+  main.ts           Entry point, player input, network and modes
+  render.ts         Isometric 2.5D renderer, player, holes and buildings
+  state.ts          Local state and application of server ticks
+  ui.ts             Panels, hotbar, chat, toasts and help
+  net.ts            WebSocket with reconnect
+  style.css         Interface style
+  terrainGL.ts      WebGL terrain layer
+server/             Server
+  index.ts          HTTP, WebSocket and tick loop
+  sim.ts            Room: world, players, gathering, digging, crafting, save
+shared/             Code shared by both sides
+  constants.ts      Simulation constants and ranges
+  data.ts           Items, recipes, buildings, eras
+  types.ts          Types and client/server messages
+  worldgen.ts       World generation, relief and buried seams
+docs/captura.png    Image used in this README
 ```
 
-O servidor tem a palavra final: o cliente só pede ações e desenha o estado que recebe, a 15 ticks por segundo.
+The server has the last word: the client only asks for actions and draws the state it gets, at 15 ticks per second.
 
-## Limites conhecidos
+## Known limits
 
-- A fase vai até o cobre. Bronze, ferro e eletricidade ainda não têm ferramenta nem receita.
-- Não há áudio.
-- O salvamento é um arquivo JSON por sala; não use este projeto como servidor público grande sem trocar o armazenamento.
-- Sem login: a identidade é um token no navegador. Não use em rede aberta sem controle de acesso.
+- This phase goes up to copper. Bronze, iron and electricity still have no tool or recipe.
+- There is no audio.
+- Saving is one JSON file per room; do not use this project as a large public server without changing the storage.
+- No login: the identity is a token in the browser. Do not use it on an open network without access control.
 
-## Versões
+## Versions
 
-- **v0.1.2** — mapa infinito que cresce com a exploração, ilhas que só se alcançam de barco e morros muito mais altos.
-- **v0.1.1** — árvores não nascem de novo e dão 3 mudas; pedra e minério não voltam; plantar muda no chão.
-- **v0.1.0** — primeiro release: mundo compartilhado, coleta, fabricação, construções, forno, chat e edição do terreno com veios enterrados.
+- **v0.1.3** — the whole game interface is now in English (HUD, panels, help, item names, chat messages and README).
+- **v0.1.2** — endless map that grows as you explore, islands you can only reach by boat, and much taller hills.
+- **v0.1.1** — trees do not grow back and give 3 saplings; stone and ore do not come back; plant saplings on the ground.
+- **v0.1.0** — first release: shared world, gathering, crafting, buildings, furnace, chat and terrain editing with buried seams.
 
-Veja todas as versões na página de [releases](https://github.com/brodrigos/human/releases).
+See all versions on the [releases](https://github.com/brodrigos/human/releases) page.

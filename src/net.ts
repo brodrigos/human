@@ -1,10 +1,10 @@
 import type { ChatMsg, ClientMsg, ServerMsg, TickMsg, WelcomeMsg } from '../shared/types.ts';
 
-type Status = 'conectando' | 'conectado' | 'reconectando' | 'offline';
+type Status = 'connecting' | 'connected' | 'reconnecting' | 'offline';
 
-/** Tempo máximo sem nenhuma mensagem do servidor antes de jogar a conexão fora.
- *  O servidor manda 15 ticks por segundo, então 8 s de silêncio é conexão morta
- *  — mesmo que o navegador ainda diga que ela está aberta. */
+/** Max time without any server message before the connection is dropped.
+ *  The server sends 15 ticks per second, so 8 s of silence is a dead
+ *  connection — even if the browser still says it is open. */
 const DEAD_AFTER_MS = 8000;
 
 export class Net {
@@ -41,7 +41,7 @@ export class Net {
 
   private open(): void {
     if (!this.wantOpen) return;
-    this.status(this.attempts === 0 ? 'conectando' : 'reconectando');
+    this.status(this.attempts === 0 ? 'connecting' : 'reconnecting');
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     let ws: WebSocket;
     try {
@@ -68,7 +68,7 @@ export class Net {
         return;
       }
       if (msg.t === 'welcome') {
-        this.status('conectado');
+        this.status('connected');
         this.onWelcome?.(msg);
       } else if (msg.t === 'tick') {
         this.onTick?.(msg);
@@ -80,8 +80,8 @@ export class Net {
     };
 
     ws.onclose = () => {
-      // Um socket já descartado (pelo vigia ou por uma reconexão) não pode
-      // derrubar a conexão nova.
+      // A socket that was already dropped (by the watchdog or a retry) must not
+      // bring down the new connection.
       if (this.ws !== ws) return;
       this.ws = null;
       if (!this.wantOpen) return;
@@ -90,12 +90,12 @@ export class Net {
     };
 
     ws.onerror = () => {
-      /* onclose cuida da reconexão */
+      /* onclose handles the reconnect */
     };
   }
 
-  /** Reconecta na hora quando a aba volta do segundo plano. No iPhone o Safari
-   *  congela a página e a conexão costuma morrer sem disparar `close`. */
+  /** Reconnect at once when the tab comes back from the background. On iPhone
+   *  Safari freezes the page and the connection usually dies without a `close`. */
   private onVisible = (): void => {
     if (document.visibilityState !== 'visible' || !this.wantOpen) return;
     if (this.ws?.readyState === WebSocket.OPEN && performance.now() - this.lastMsg < 3000) return;
@@ -108,7 +108,7 @@ export class Net {
     try {
       dead?.close();
     } catch {
-      /* socket já morto */
+      /* socket already dead */
     }
     this.attempts = 0;
     this.open();
@@ -121,13 +121,13 @@ export class Net {
     this.watchdog = window.setInterval(() => {
       if (!this.wantOpen || this.ws?.readyState !== WebSocket.OPEN) return;
       if (performance.now() - this.lastMsg <= DEAD_AFTER_MS) return;
-      // Nada chega há 8 s: fecha o socket morto e tenta de novo.
+      // Nothing has arrived for 8 s: close the dead socket and try again.
       const dead = this.ws;
       this.ws = null;
       try {
         dead.close();
       } catch {
-        /* socket já morto */
+        /* socket already dead */
       }
       this.status('offline');
       this.scheduleRetry();

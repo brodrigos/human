@@ -1,7 +1,7 @@
 /**
- * Chão em WebGL: altura e cor do mundo viram texturas e cada pixel da tela é
- * resolvido no shader. É o que tira as facetas de tile do renderizador 2D —
- * inclinação, sombra de morro e água passam a ser contínuas.
+ * Ground in WebGL: world height and color become textures and every screen
+ * pixel is resolved in the shader. This removes the tile facets of the 2D
+ * renderer: slope, hill shadow and water become continuous.
  */
 import { HEIGHT_PX, SEA_LEVEL } from '../shared/constants.ts';
 import { TILE_FOREST, TILE_GRASS, TILE_HILL, TILE_ROCK, TILE_SAND, TILE_WATER } from '../shared/types.ts';
@@ -57,7 +57,7 @@ function hash(x: number, y: number, salt: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-/** Meia precisão (R16F) a partir de um float de 32 bits. */
+/** Half precision (R16F) from a 32-bit float. */
 function half(f: number): number {
   const buf = new DataView(new ArrayBuffer(4));
   buf.setFloat32(0, f, true);
@@ -77,7 +77,7 @@ function half(f: number): number {
 const VS = `#version 300 es
 out vec2 vUv;
 void main() {
-  // Triângulo que cobre a tela inteira.
+  // Triangle that covers the whole screen.
   vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
   vUv = p;
   gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
@@ -86,27 +86,27 @@ void main() {
 const FS = `#version 300 es
 precision highp float;
 
-uniform sampler2D uH;      // altura por tile (R16F)
-uniform sampler2D uC;      // cor base do tile
-uniform sampler2D uD;      // distância assinada até a costa (R16F, em tiles)
-uniform vec2 uWorld;       // largura, altura do mapa em tiles
-uniform vec2 uCam;         // câmera em tiles
-uniform vec2 uCenter;      // centro da tela em pixels do canvas
-uniform vec2 uTile;        // meia largura/altura do tile em pixels (com dpr)
-uniform vec2 uRes;         // tamanho do canvas em pixels
+uniform sampler2D uH;      // height per tile (R16F)
+uniform sampler2D uC;      // base tile color
+uniform sampler2D uD;      // signed distance to the coast (R16F, in tiles)
+uniform vec2 uWorld;       // map width, height in tiles
+uniform vec2 uCam;         // camera in tiles
+uniform vec2 uCenter;      // screen center in canvas pixels
+uniform vec2 uTile;        // half tile width/height in pixels (with dpr)
+uniform vec2 uRes;         // canvas size in pixels
 uniform float uZoom;
 uniform float uTime;
 uniform float uSea;
-uniform float uHeightScale; // altura (0..1) -> pixels na tela
+uniform float uHeightScale; // height (0..1) -> screen pixels
 uniform float uHMin;
-uniform float uPix;         // escala de pixel (dpr)
+uniform float uPix;         // pixel scale (dpr)
 uniform float uDebug;
 uniform float uSteps;
 
 out vec4 outCol;
 
 const vec2 SUN = vec2(-0.72, -0.66);
-const float SUN_TAN = 0.55; // inclinação do sol: sombra comprida
+const float SUN_TAN = 0.55; // sun angle: long shadow
 
 vec2 toUv(vec2 p) { return p / uWorld; }
 
@@ -116,7 +116,7 @@ float h21(vec2 p) {
   return fract(p.x * p.y);
 }
 
-/** Ruído suave: dá textura ao chão sem o serrilhado de ruído por pixel. */
+/** Soft noise: gives the ground texture without per-pixel noise aliasing. */
 float vnoise(vec2 p) {
   vec2 i = floor(p);
   vec2 f = fract(p);
@@ -134,9 +134,9 @@ float bed(vec2 p) {
   return texture(uH, uv).r;
 }
 
-/** Distância assinada até a costa, em tiles: positiva na água. Vem pronta da
- *  CPU, então a linha d'água fica nítida e rio estreito não perde largura —
- *  a máscara binária por tile espalhava a transição por um tile inteiro. */
+/** Signed distance to the coast, in tiles: positive on water. It comes ready
+ *  from the CPU, so the waterline stays sharp and a narrow river keeps its
+ *  width — the binary per-tile mask spread the transition over a whole tile. */
 float coast(vec2 p) {
   return clamp(texture(uD, clamp(toUv(p), vec2(0.0), vec2(1.0))).r, -4.0, 4.0);
 }
@@ -150,9 +150,9 @@ float heightPx(float e) {
   return max(0.0, e - uHMin) * uHeightScale;
 }
 
-/** Sombra do sol: marcha pela direção da luz procurando terreno mais alto.
- *  A transição é suave de propósito: sombra dura numa encosta parece o corte
- *  de um penhasco, não uma ladeira. */
+/** Sun shadow: marches along the light direction looking for higher ground.
+ *  The transition is soft on purpose: a hard shadow on a slope looks like the
+ *  cut of a cliff, not a hillside. */
 float sunShadow(vec2 p, float e0) {
   float sh = 1.0;
   for (int i = 1; i <= 9; i++) {
@@ -173,7 +173,7 @@ void main() {
   float u = (sc.x - uCenter.x) / (uTile.x * uZoom);
   float py = sc.y - uCenter.y;
 
-  // Largura do antisserrilhado da costa: um pixel do canvas, em tiles.
+  // Coast antialias width: one canvas pixel, in tiles.
   float aa = max(1.2 / (uTile.x * uZoom), 0.0025);
 
   vec2 p = uCam;
@@ -185,9 +185,9 @@ void main() {
     p = uCam + vec2((u + v) * 0.5, (v - u) * 0.5);
     s = surf(p);
     d = coast(p);
-    // a terra segue o leito; a água fica plana no nível do mar
+    // land follows the bed; water stays flat at sea level
     float nh = heightPx(mix(bed(p), uSea - 0.002, smoothstep(-aa, aa, d)));
-    // Parou de subir: o ponto já está assentado no relevo (a maioria da tela).
+    // Stopped rising: the point already sits on the relief (most of the screen).
     float dh = abs(nh - hpx);
     hpx = nh;
     if (i > 0 && dh < 0.5) break;
@@ -196,30 +196,30 @@ void main() {
   float cov = smoothstep(-aa, aa, d);
   float e = bed(p);
   float inland = max(d, 0.0);
-  float band = max(aa * 5.0, 0.028); // fita de espuma colada na margem
+  float band = max(aa * 5.0, 0.028); // foam band stuck to the shore
 
-  // ---------- água ----------
-  // Profundidade pela distância da margem (o leito varia de tile em tile) e
-  // quebrada por ruído: só a distância desenhava um anel perfeito na água.
+  // ---------- water ----------
+  // Depth by distance to the shore (the bed varies from tile to tile) and
+  // broken by noise: distance alone drew a perfect ring in the water.
   float depth = clamp(inland * 0.55 + clamp((uSea - e) * 1.6, 0.0, 1.0) * 0.35 +
                       (vnoise(p * 0.85) - 0.5) * 0.22, 0.0, 1.0);
   vec3 water = mix(vec3(0.30, 0.55, 0.57), vec3(0.05, 0.16, 0.25), depth);
-  // Rugas: ruído animado esticado num eixo, em duas escalas. Senoide pura
-  // virava listra de telha; ruído solto vira estática.
+  // Ripples: animated noise stretched on one axis, at two scales. A pure sine
+  // became roof tiles; loose noise became static.
   float w1 = vnoise(vec2(p.x * 2.6 - uTime * 0.22, p.y * 5.2 + uTime * 0.12));
   float w2 = vnoise(vec2(p.x * 6.5 + uTime * 0.30, p.y * 3.0 - uTime * 0.18));
   water += (w1 - 0.5) * 0.038 + (w2 - 0.5) * 0.024;
-  // brilho: só a crista alta pega sol
+  // glitter: only the high crest catches sun
   water += smoothstep(0.66, 0.98, w1) * 0.045;
-  // espuma: fita fina que anda com a marola, não um borrão de um tile
+  // foam: thin band that moves with the swell, not a one-tile blur
   float wob = band * 0.75 * sin(uTime * 1.6 + p.x * 2.4 + p.y * 1.9);
   float foam = 1.0 - smoothstep(band * 0.15, band, inland + wob);
   foam *= 0.55 + 0.45 * sin(uTime * 2.1 + p.x * 4.0 + p.y * 3.0);
   water = mix(water, vec3(0.90, 0.95, 0.94), clamp(foam, 0.0, 0.7) * 0.75);
-  // sombra de contato: a água escurece no último fio antes da areia
+  // contact shadow: water darkens in the last thread before the sand
   water *= 1.0 - (1.0 - smoothstep(0.0, band, inland)) * 0.07;
 
-  // ---------- terra ----------
+  // ---------- land ----------
   vec3 land = s.rgb;
   float ex = bed(p + vec2(1.0, 0.0)) - bed(p - vec2(1.0, 0.0));
   float ey = bed(p + vec2(0.0, 1.0)) - bed(p - vec2(0.0, 1.0));
@@ -227,33 +227,33 @@ void main() {
   vec3 l = normalize(vec3(SUN * 0.85, 0.62));
   float diff = max(dot(n, l), 0.0);
   float lit = 0.52 + 0.62 * diff * mix(0.76, 1.0, sunShadow(p, e));
-  // encostas altas ganham um tom mais seco e claro
+  // high slopes get a drier, lighter tone
   lit *= 1.0 + (e - 0.5) * 0.2;
-  // oclusão suave nas covas: o terreno ganha volume onde afunda
+  // soft occlusion in pits: the terrain gains volume where it sinks
   float avg = (bed(p + vec2(1.0, 0.0)) + bed(p - vec2(1.0, 0.0)) +
                bed(p + vec2(0.0, 1.0)) + bed(p - vec2(0.0, 1.0))) * 0.25;
   lit *= clamp(1.0 + (e - avg) * 3.0, 0.84, 1.06);
   land *= lit;
-  // grão do chão: capim, terra batida, pedrisco
+  // ground grain: grass, packed dirt, gravel
   float grain = vnoise(p * 7.0) * 0.55 + vnoise(p * 19.0) * 0.45;
   land *= 0.93 + grain * 0.14;
-  // um pouco mais de cor: o chão estava lavado
+  // a bit more color: the ground looked washed out
   float lum = dot(land, vec3(0.299, 0.587, 0.114));
   land = mix(vec3(lum), land, 1.18);
-  // areia molhada logo acima da linha d'água
+  // wet sand just above the waterline
   land *= 1.0 - (1.0 - smoothstep(0.0, band * 2.4, -d)) * 0.15;
-  // horizonte: o terreno distante perde contraste
+  // horizon: distant terrain loses contrast
   float far = smoothstep(0.55, 0.0, sc.y / uRes.y);
   land = mix(land, vec3(0.10, 0.14, 0.11), far * 0.22);
 
-  // a borda é resolvida em ~um pixel: nada de borrão de um tile
+  // the edge is resolved in ~one pixel: no one-tile blur
   vec3 col = mix(land, water, cov);
 
-  // vinheta
+  // vignette
   vec2 q = sc / uRes - 0.5;
   col *= 1.0 - dot(q, q) * 0.35;
 
-  // ruído mínimo para matar banding do céu/água
+  // minimal noise to kill sky/water banding
   float grainPx = fract(sin(dot(sc, vec2(12.9898, 78.233))) * 43758.5453);
   col += (grainPx - 0.5) / 255.0;
 
@@ -262,8 +262,8 @@ void main() {
 }`;
 
 /**
- * Transformada exata de distância ao quadrado numa linha (Felzenszwalb).
- * `f[i]` é o custo (0 nos sementes, infinito no resto); sai em `d`.
+ * Exact squared distance transform on one line (Felzenszwalb).
+ * `f[i]` is the cost (0 at seeds, infinity elsewhere); the result goes in `d`.
  */
 function dist1d(f: Float64Array, n: number, d: Float64Array, v: Int32Array, z: Float64Array): void {
   let k = 0;
@@ -289,7 +289,7 @@ function dist1d(f: Float64Array, n: number, d: Float64Array, v: Int32Array, z: F
   }
 }
 
-/** Distância ao quadrado até a semente mais próxima, em 2D (linhas e colunas). */
+/** Squared distance to the nearest seed, in 2D (rows and columns). */
 function dist2d(g: Float64Array, w: number, h: number): void {
   const n = Math.max(w, h);
   const f = new Float64Array(n);
@@ -310,10 +310,10 @@ function dist2d(g: Float64Array, w: number, h: number): void {
 }
 
 /**
- * Distância assinada até a costa, em tiles, positiva na água. Medida entre os
- * centros dos tiles: o nível zero cai a meio tile da margem, então a largura
- * do rio e o contorno da praia saem certos — e interpolada na GPU vira uma
- * curva lisa em vez do degrau de losangos.
+ * Signed distance to the coast, in tiles, positive on water. Measured between
+ * tile centers: the zero level falls half a tile from the shore, so river width
+ * and beach outline come out right — and interpolated on the GPU it becomes a
+ * smooth curve instead of a step of diamonds.
  */
 export function coastField(tiles: number[], w: number, h: number): Float32Array {
   const n = w * h;
@@ -331,8 +331,8 @@ export function coastField(tiles: number[], w: number, h: number): Float32Array 
   for (let i = 0; i < n; i++) {
     out[i] = tiles[i] === TILE_WATER ? Math.sqrt(toLand[i]) - 0.5 : 0.5 - Math.sqrt(toWater[i]);
   }
-  // Suaviza o campo: o contorno deixa de seguir o zigue-zague de losangos dos
-  // tiles e ganha curvas de margem, sem perder a precisão do nível zero.
+  // Smooths the field: the outline stops following the diamond zigzag of the
+  // tiles and gains shore curves, without losing the precision of the zero level.
   const tmp = new Float32Array(n);
   for (let pass = 0; pass < 2; pass++) {
     for (let y = 0; y < h; y++) {
@@ -354,8 +354,8 @@ export function coastField(tiles: number[], w: number, h: number): Float32Array 
     }
     out.set(tmp);
   }
-  // A suavizada some com praias de um tile: o valor do centro chega a ficar
-  // positivo (água) em cima de areia. O sinal do próprio tile manda.
+  // The smoothing erases one-tile beaches: the center value can become
+  // positive (water) on top of sand. The tile's own sign wins.
   for (let i = 0; i < n; i++) {
     if (tiles[i] === TILE_WATER) out[i] = Math.max(out[i], 0.02);
     else out[i] = Math.min(out[i], -0.02);
@@ -364,8 +364,8 @@ export function coastField(tiles: number[], w: number, h: number): Float32Array 
 }
 
 interface Upload {
-  /** Muda a cada mundo novo recebido (mesma semente pode vir com relevo
-   *  diferente depois de um restart do servidor). */
+  /** Changes on every new world received (the same seed can come with a
+   *  different relief after a server restart). */
   stamp: number;
   w: number;
   h: number;
@@ -392,8 +392,8 @@ export class TerrainGL {
     if (!gl) return;
     this.gl = gl;
     this.ok = this.init();
-    // O iPhone derruba o contexto WebGL quando o jogo fica em segundo plano.
-    // Sem isto, o chão volta preto e o jogo parece travado.
+    // The iPhone drops the WebGL context when the game goes to the background.
+    // Without this the ground comes back black and the game looks frozen.
     this.canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
       this.ok = false;
@@ -411,9 +411,9 @@ export class TerrainGL {
     });
   }
 
-  /** Fator de resolução do chão: o shader é caro e o chão é liso, então
-   *  desenhamos menor e deixamos o canvas 2D ampliar (bilinear). */
-  /** Qualidade adaptativa: 0 = leve (aparelho fraco), 3 = cheia. */
+  /** Adaptive quality: 0 = light (weak device), 3 = full. The shader is
+   *  expensive and the ground is smooth, so we draw smaller and let the 2D
+   *  canvas upscale it (bilinear). */
   quality = 3;
   private static readonly SCALES = [0.42, 0.48, 0.55, 0.62];
   private static readonly STEPS = [4, 5, 7, 9];
@@ -493,23 +493,24 @@ export class TerrainGL {
     return t;
   }
 
-  /** Reenvia as texturas quando o mundo muda. */
+  /** Re-uploads the textures when the world changes. */
   upload(world: Upload): void {
     const gl = this.gl;
     if (!gl || !this.hTex || !this.cTex || !this.dTex) return;
     if (this.uploadedStamp === world.stamp) return;
     const { w, h, tiles, heights } = world;
 
-    // Altura crua: o relevo já chega do servidor com a praia em rampa. Achatá-la
-    // aqui criava uma prateleira de um tile na margem que o personagem não
-    // seguia (parecia flutuar/pular) e desenhava um degrau ao redor de cada lago.
+    // Raw height: the relief already arrives from the server with the beach
+    // ramped. Flattening it here created a one-tile shelf at the shore that the
+    // character did not follow (it looked like floating/jumping) and drew a step
+    // around every lake.
     const hs = new Uint16Array(w * h);
     for (let i = 0; i < w * h; i++) hs[i] = half(heights[i] ?? 0);
     gl.bindTexture(gl.TEXTURE_2D, this.hTex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, w, h, 0, gl.RED, gl.HALF_FLOAT, hs);
 
-    // Cor base: areia/paleta por bioma, com a água pintada de areia para a
-    // franja de praia não ficar azulada, e uma suavizada entre vizinhos.
+    // Base color: sand/biome palette, with water painted as sand so the beach
+    // fringe does not look blue, plus a smoothing between neighbors.
     const raw = new Float32Array(w * h * 3);
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
@@ -561,8 +562,8 @@ export class TerrainGL {
     gl.bindTexture(gl.TEXTURE_2D, this.cTex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, px);
 
-    // Costa: distância assinada em tiles, que o shader interpola para achar a
-    // linha d'água com precisão de fração de tile.
+    // Coast: signed distance in tiles, which the shader interpolates to find
+    // the waterline with sub-tile precision.
     const field = coastField(tiles, w, h);
     const ds = new Uint16Array(w * h);
     for (let i = 0; i < w * h; i++) ds[i] = half(Math.max(-3.5, Math.min(3.5, field[i])));

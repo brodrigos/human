@@ -20,7 +20,7 @@ function line(g: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y
   g.stroke();
 }
 
-/** Desenha o ícone de um item em coordenadas 32×32. */
+/** Draws an item icon in 32×32 coordinates. */
 export function paintItem(g: CanvasRenderingContext2D, id: string): void {
   const def = ITEMS[id] ?? { name: id, color: '#999', shape: 'stone' as const };
   const c = def.color;
@@ -307,7 +307,7 @@ export function paintItem(g: CanvasRenderingContext2D, id: string): void {
       break;
     }
     case 'boat': {
-      // Casco visto de cima, com um remo atravessado.
+      // Hull seen from above, with an oar across it.
       g.fillStyle = dark;
       g.beginPath();
       g.moveTo(5, 14);
@@ -365,7 +365,7 @@ export function itemIcon(id: string, size = 26): HTMLCanvasElement {
   return c;
 }
 
-/** Ícone de estrutura, reaproveitando formas de item quando existe. */
+/** Structure icon, reusing item shapes when they exist. */
 export function buildIcon(kind: string, size = 26): HTMLCanvasElement {
   const equivalent: Record<string, string> = {
     campfire: 'charcoal',

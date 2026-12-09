@@ -1,4 +1,4 @@
-/** Interface em HTML/CSS por cima do canvas. */
+/** HTML/CSS interface on top of the canvas. */
 import {
   BUILDS,
   DISCOVERIES,
@@ -97,13 +97,13 @@ export class UI {
     });
   }
 
-  // ---------- eventos fixos ----------
+  // ---------- fixed events ----------
 
   private copyButton(): void {
     const btn = document.getElementById('copy-link');
     btn?.addEventListener('click', () => {
       const url = `${location.origin}${location.pathname}?sala=${encodeURIComponent(this.game.state.roomId)}`;
-      const done = (): void => this.toast('Link de convite copiado. Mande para os amigos.', 'good');
+      const done = (): void => this.toast('Invite link copied. Send it to your friends.', 'good');
       if (navigator.clipboard?.writeText) {
         navigator.clipboard.writeText(url).then(done, () => this.toast(url));
       } else {
@@ -178,12 +178,12 @@ export class UI {
     return document.activeElement === this.chatInput;
   }
 
-  // ---------- estado ----------
+  // ---------- state ----------
 
   setConnection(status: string): void {
     this.connEl.textContent = status;
-    this.connEl.classList.toggle('ok', status === 'conectado');
-    this.connEl.classList.toggle('bad', status === 'offline' || status === 'reconectando');
+    this.connEl.classList.toggle('ok', status === 'connected');
+    this.connEl.classList.toggle('bad', status === 'offline' || status === 'reconnecting');
   }
 
   applyPlacement(): void {
@@ -191,10 +191,10 @@ export class UI {
     const def = kind ? buildDef(kind) : undefined;
     const dig = this.game.digMode;
     this.buildHint.classList.toggle('hidden', !def && !dig);
-    if (def) this.buildHintText.textContent = `Colocando ${def.name} — clique no mapa`;
-    else if (dig === 'dig') this.buildHintText.textContent = 'Cavando — toque no chão perto de você';
-    else if (dig === 'fill') this.buildHintText.textContent = 'Aterrando — toque numa cova (1 terra por corte)';
-    else if (dig === 'plant') this.buildHintText.textContent = 'Plantando — toque em chão livre (1 muda por árvore)';
+    if (def) this.buildHintText.textContent = `Placing ${def.name} — click the map`;
+    else if (dig === 'dig') this.buildHintText.textContent = 'Digging — tap the ground near you';
+    else if (dig === 'fill') this.buildHintText.textContent = 'Filling — tap a hole (1 soil per cut)';
+    else if (dig === 'plant') this.buildHintText.textContent = 'Planting — tap open ground (1 sapling per tree)';
   }
 
   toast(text: string, kind: 'good' | 'bad' | 'info' = 'info'): void {
@@ -221,7 +221,7 @@ export class UI {
     this.chatCount++;
   }
 
-  /** Chamado com frequência (mas não a cada frame). */
+  /** Called often (but not on every frame). */
   sync(now: number): void {
     if (now - this.lastSync < 120) return;
     this.lastSync = now;
@@ -270,10 +270,10 @@ export class UI {
       const span = h('span');
       const dot = h('i');
       dot.style.background = p.color;
-      span.append(dot, document.createTextNode(p.id === s.youId ? `${p.name} (você)` : p.name));
+      span.append(dot, document.createTextNode(p.id === s.youId ? `${p.name} (you)` : p.name));
       this.playersEl.append(span);
     }
-    if (!s.players.size) this.playersEl.append(h('span', undefined, 'sozinho por aqui'));
+    if (!s.players.size) this.playersEl.append(h('span', undefined, 'here alone'));
   }
 
   private renderHotbar(): void {
@@ -292,7 +292,7 @@ export class UI {
     this.hotbarSig = sig;
     this.hotbar.innerHTML = '';
     if (!entries.length) {
-      this.hotbar.append(h('span', 'slot-hint', 'Mãos vazias — clique em gravetos ou pedra para começar.'));
+      this.hotbar.append(h('span', 'slot-hint', 'Empty hands — click sticks or stone to start.'));
       return;
     }
     for (const [id, n] of entries) {
@@ -304,7 +304,7 @@ export class UI {
     }
   }
 
-  // ---------- minimapa ----------
+  // ---------- minimap ----------
 
   private drawMinimap(): void {
     const s = this.game.state;
@@ -323,7 +323,7 @@ export class UI {
             const t = s.tiles[y * s.w + x];
             og.fillStyle = MINI_COLORS[t] ?? '#555';
             og.fillRect(x, y, 1, 1);
-            // Sombreamento leve do relevo: os morros ficam legíveis no minimapa.
+            // Light relief shading: hills stay readable on the minimap.
             if (t !== TILE_WATER && s.heights.length) {
               const e = s.heights[y * s.w + x] ?? 0;
               const shade = Math.round((e - 0.45) * 120);
@@ -357,7 +357,7 @@ export class UI {
     }
   }
 
-  // ---------- painéis ----------
+  // ---------- panels ----------
 
   private panelSignature(s: ClientState): string {
     const p = this.game.panel;
@@ -365,7 +365,7 @@ export class UI {
     if (p.kind === 'craft') return `craft|${JSON.stringify(s.inv)}|${s.tech.join(',')}`;
     if (p.kind === 'build') return `build|${JSON.stringify(s.inv)}|${s.tech.join(',')}`;
     const st = s.structures.get(p.sid);
-    if (!st) return 'struct|ausente';
+    if (!st) return 'struct|missing';
     const f = st.furnace;
     const furnace = f
       ? `${f.input}:${f.inputN}:${f.fuel}:${f.fuelN}:${f.out}:${f.outN}`
@@ -405,7 +405,7 @@ export class UI {
     left.append(h('h2', undefined, title), h('p', 'sub', sub));
     const close = h('button', 'close', '×');
     close.type = 'button';
-    close.title = 'Fechar (Esc)';
+    close.title = 'Close (Esc)';
     close.addEventListener('click', () => this.game.setPanel(null));
     header.append(left, close);
     const body = h('div', 'panel-body');
@@ -420,7 +420,7 @@ export class UI {
       const have = inv[id] ?? 0;
       const chip = h('span', have >= n ? 'ok' : 'missing');
       chip.append(itemIcon(id, 15), document.createTextNode(` ${n} ${itemName(id)}`));
-      if (have < n) chip.title = `Você tem ${have}`;
+      if (have < n) chip.title = `You have ${have}`;
       wrap.append(chip);
     }
     return wrap;
@@ -429,7 +429,7 @@ export class UI {
   private buildCraftPanel(): HTMLElement {
     const s = this.game.state;
     const you = s.you();
-    const { root, body } = this.shell('Fabricação', 'Tudo o que a colônia já sabe fazer.', 'centered');
+    const { root, body } = this.shell('Crafting', 'Everything the colony knows how to make.', 'centered');
     const nearStation = (kind: string): boolean => {
       if (!you) return false;
       for (const st of s.structures.values()) {
@@ -457,11 +457,11 @@ export class UI {
       else main.append(h('div', 'row-note', formatCost(r.cost)));
       if (requiresOk) main.append(this.costRow(r.cost));
       if (!requiresOk) {
-        main.append(h('div', 'row-note', `Requer: ${r.requires!.map((d) => DISCOVERIES[d]?.name ?? d).join(', ')}`));
+        main.append(h('div', 'row-note', `Requires: ${r.requires!.map((d) => DISCOVERIES[d]?.name ?? d).join(', ')}`));
       } else if (r.station && !stationOk) {
-        main.append(h('div', 'row-note', `Fique perto de uma ${stationLabel(r.station)}.`));
+        main.append(h('div', 'row-note', `Stand near a ${stationLabel(r.station)}.`));
       } else if (!canPay) {
-        main.append(h('div', 'row-note', 'Faltam materiais.'));
+        main.append(h('div', 'row-note', 'Missing materials.'));
       }
       row.append(iconWrap, main);
       if (available) {
@@ -478,53 +478,53 @@ export class UI {
       body.append(h('div', 'section-label', label));
       for (const r of rows) body.append(r);
     };
-    addSection('Disponível', ready);
-    addSection('Perto de ficar pronto', upcoming);
-    addSection('Ainda não descoberto', locked);
+    addSection('Available', ready);
+    addSection('Almost ready', upcoming);
+    addSection('Not discovered yet', locked);
     return root;
   }
 
   private buildBuildPanel(): HTMLElement {
     const s = this.game.state;
-    const { root, body } = this.shell('Construir', 'Escolha uma peça e clique no mapa.', 'centered');
+    const { root, body } = this.shell('Build', 'Pick a piece and click the map.', 'centered');
 
-    // Terreno primeiro: cavar é como se acha o minério que não aparece na
-    // superfície. Fica aqui porque também é uma escolha de "peça" no mapa.
+    // Terrain first: digging is how you find ore that is not on the
+    // surface. It lives here because it is also a "piece" choice on the map.
     const soil = s.inv.soil ?? 0;
     const saplings = s.inv.sapling ?? 0;
-    body.append(h('div', 'section-label', 'Terreno'));
+    body.append(h('div', 'section-label', 'Terrain'));
     body.append(
       h(
         'div',
         'row-note',
-        'Cortar uma árvore dá madeira e 3 mudas. Ela não nasce de novo: plante a muda para nascer outra. Pedra e minério também não voltam. Cavar baixa o chão e aterrar devolve um corte.',
+        'Cutting a tree gives wood and 3 saplings. It does not grow back: plant a sapling to grow another. Stone and ore do not come back either. Digging lowers the ground and filling gives back one cut.',
       ),
     );
     const terrain = h('div', 'btn-grid');
-    const digBtn = h('button', 'chip-btn', '⛏ Cavar chão');
+    const digBtn = h('button', 'chip-btn', '⛏ Dig ground');
     digBtn.type = 'button';
-    digBtn.title = 'Cavar (E)';
+    digBtn.title = 'Dig (E)';
     digBtn.addEventListener('click', () => {
       this.game.setPanel(null);
       this.game.setDigMode('dig');
     });
-    const fillBtn = h('button', 'chip-btn', `Aterrar (${soil} terra)`);
+    const fillBtn = h('button', 'chip-btn', `Fill (${soil} soil)`);
     fillBtn.type = 'button';
-    fillBtn.title = 'Aterrar (R)';
+    fillBtn.title = 'Fill (R)';
     fillBtn.addEventListener('click', () => {
       this.game.setPanel(null);
       this.game.setDigMode('fill');
     });
-    const plantBtn = h('button', 'chip-btn', `🌱 Plantar (${saplings})`);
+    const plantBtn = h('button', 'chip-btn', `🌱 Plant (${saplings})`);
     plantBtn.type = 'button';
-    plantBtn.title = 'Plantar muda (P)';
+    plantBtn.title = 'Plant sapling (P)';
     plantBtn.addEventListener('click', () => {
       this.game.setPanel(null);
       this.game.setDigMode('plant');
     });
     terrain.append(digBtn, fillBtn, plantBtn);
     body.append(terrain);
-    body.append(h('div', 'section-label', 'Construções'));
+    body.append(h('div', 'section-label', 'Buildings'));
 
     const rows: HTMLElement[] = [];
     for (const b of BUILDS) {
@@ -537,8 +537,8 @@ export class UI {
       main.append(h('div', 'row-title', b.name));
       main.append(h('div', 'row-note', b.desc));
       if (requiresOk) main.append(this.costRow(b.cost));
-      else main.append(h('div', 'row-note', `Requer: ${b.requires!.map((d) => DISCOVERIES[d]?.name ?? d).join(', ')}`));
-      if (requiresOk && !canPay) main.append(h('div', 'row-note', 'Faltam materiais para esta peça.'));
+      else main.append(h('div', 'row-note', `Requires: ${b.requires!.map((d) => DISCOVERIES[d]?.name ?? d).join(', ')}`));
+      if (requiresOk && !canPay) main.append(h('div', 'row-note', 'Missing materials for this piece.'));
       row.append(iconWrap, main);
       if (requiresOk) {
         row.addEventListener('click', () => {
@@ -559,10 +559,10 @@ export class UI {
     const def = buildDef(st.kind);
     if (!def) return null;
     const near = this.near(s, st);
-    const { root, body } = this.shell(def.name, near ? 'Compartilhado pela colônia.' : 'Chegue mais perto para usar.', 'side-panel');
+    const { root, body } = this.shell(def.name, near ? 'Shared by the colony.' : 'Get closer to use it.', 'side-panel');
     body.append(h('div', 'row-note', def.desc));
     if (!near) {
-      body.append(h('p', 'empty-note', 'Você está longe demais. Ande até aqui para usar.'));
+      body.append(h('p', 'empty-note', 'You are too far away. Walk here to use it.'));
       return root;
     }
 
@@ -575,13 +575,13 @@ export class UI {
         inBox.append(itemIcon(f.input, 38));
         inBox.append(h('span', 'n', String(f.inputN)));
       }
-      input.append(inBox, h('small', undefined, f.input ? itemName(f.input) : 'minério'));
+      input.append(inBox, h('small', undefined, f.input ? itemName(f.input) : 'ore'));
       const arrow = h('div', 'furnace-arrow');
       arrow.append(h('div', 'flame', f.input && f.fuel ? '🔥' : '·'));
       const bar = h('div', 'progress');
       const fill = h('i');
       bar.append(fill);
-      const note = h('div', 'row-note', f.input && f.fuel ? 'Fundindo…' : 'Sem fornada');
+      const note = h('div', 'row-note', f.input && f.fuel ? 'Smelting…' : 'No batch');
       arrow.append(bar, note);
       const out = h('div', 'furnace-slot');
       const outBox = h('div', 'box');
@@ -589,15 +589,15 @@ export class UI {
         outBox.append(itemIcon(f.out, 38));
         outBox.append(h('span', 'n', String(f.outN)));
       }
-      out.append(outBox, h('small', undefined, f.out ? itemName(f.out) : 'saída'));
+      out.append(outBox, h('small', undefined, f.out ? itemName(f.out) : 'output'));
       grid.append(input, arrow, out);
       body.append(grid);
       this.furnaceRefs = { bar: fill, note };
 
       const loadable = Object.keys(s.inv).filter((id) => (SMELTS[id] || FUELS.has(id)) && (s.inv[id] ?? 0) > 0);
-      body.append(h('div', 'section-label', 'Colocar no forno'));
+      body.append(h('div', 'section-label', 'Put in the furnace'));
       if (!loadable.length) {
-        body.append(h('p', 'empty-note', 'Você não tem minério nem combustível. Carvão vem dos veios escuros ou da fogueira.'));
+        body.append(h('p', 'empty-note', 'You have no ore or fuel. Coal comes from dark veins or the campfire.'));
       }
       const grid2 = h('div', 'btn-grid');
       for (const id of loadable) {
@@ -609,7 +609,7 @@ export class UI {
       }
       if (loadable.length) body.append(grid2);
       if (f.out && f.outN > 0) {
-        const take = h('button', 'primary-btn', `Retirar ${f.outN} ${itemName(f.out)}`);
+        const take = h('button', 'primary-btn', `Take ${f.outN} ${itemName(f.out)}`);
         take.style.marginTop = '12px';
         take.addEventListener('click', () => this.game.send({ t: 'furnace', sid, op: 'take' }));
         body.append(take);
@@ -618,30 +618,30 @@ export class UI {
 
     if (st.items) {
       const mine = Object.entries(s.inv).filter(([, n]) => n > 0);
-      body.append(h('div', 'section-label', 'Seu inventário — clique para guardar'));
-      if (!mine.length) body.append(h('p', 'empty-note', 'Você está de mãos vazias.'));
+      body.append(h('div', 'section-label', 'Your inventory — click to store'));
+      if (!mine.length) body.append(h('p', 'empty-note', 'Your hands are empty.'));
       else {
         const grid = h('div', 'inv-grid');
         for (const [id, n] of mine) {
           const item = h('div', 'inv-item');
           item.append(itemIcon(id, 24), h('span', undefined, itemName(id)), h('span', 'n', String(n)));
           item.style.cursor = 'pointer';
-          item.title = 'Guardar 1';
+          item.title = 'Store 1';
           item.addEventListener('click', () => this.game.send({ t: 'chest', sid, op: 'deposit', item: id }));
           grid.append(item);
         }
         body.append(grid);
       }
       const stored = Object.entries(st.items).filter(([, n]) => n > 0);
-      body.append(h('div', 'section-label', 'No baú — clique para pegar'));
-      if (!stored.length) body.append(h('p', 'empty-note', 'O baú está vazio.'));
+      body.append(h('div', 'section-label', 'In the chest — click to take'));
+      if (!stored.length) body.append(h('p', 'empty-note', 'The chest is empty.'));
       else {
         const grid = h('div', 'inv-grid');
         for (const [id, n] of stored) {
           const item = h('div', 'inv-item');
           item.append(itemIcon(id, 24), h('span', undefined, itemName(id)), h('span', 'n', String(n)));
           item.style.cursor = 'pointer';
-          item.title = 'Pegar 1';
+          item.title = 'Take 1';
           item.addEventListener('click', () => this.game.send({ t: 'chest', sid, op: 'withdraw', item: id }));
           grid.append(item);
         }
@@ -650,10 +650,10 @@ export class UI {
     }
 
     if (def.station && !st.furnace) {
-      body.append(h('p', 'empty-note', 'Fique perto desta estação para fabricar receitas que a exigem.'));
+      body.append(h('p', 'empty-note', 'Stand near this station to craft recipes that need it.'));
     }
 
-    const demolish = h('button', 'chip-btn', 'Demolir (devolve metade)');
+    const demolish = h('button', 'chip-btn', 'Demolish (returns half)');
     demolish.style.marginTop = '16px';
     demolish.addEventListener('click', () => this.game.send({ t: 'demolish', sid }));
     body.append(demolish);
@@ -669,10 +669,10 @@ export class UI {
     const pct = Math.max(0, Math.min(100, f.progress * 100));
     this.furnaceRefs.bar.style.width = `${pct.toFixed(1)}%`;
     this.furnaceRefs.note.textContent =
-      f.input && f.fuel ? (f.progress > 0 ? 'Fundindo…' : 'Acendendo…') : 'Sem fornada';
+      f.input && f.fuel ? (f.progress > 0 ? 'Smelting…' : 'Lighting…') : 'No batch';
   }
 
-  // ---------- utilidades visíveis ao jogo ----------
+  // ---------- helpers used by the game ----------
 
   nodeHint(nodeType: string, tier: number): { label: string; locked: boolean; detail: string } {
     const def = NODES[nodeType];
@@ -680,9 +680,9 @@ export class UI {
     const locked = !!def.tool && tier < def.tier;
     const detail = def.tool
       ? locked
-        ? `Precisa de ${toolLabelFor(def.tool, def.tier)}`
-        : `Coleta com ${toolLabelFor(def.tool, Math.max(tier, def.tier))}`
-      : 'Coleta com as mãos';
+        ? `Needs ${toolLabelFor(def.tool, def.tier)}`
+        : `Gathers with ${toolLabelFor(def.tool, Math.max(tier, def.tier))}`
+      : 'Gathers with your hands';
     return { label: def.name, locked, detail };
   }
 
@@ -690,17 +690,17 @@ export class UI {
 
 
 function stationLabel(station: string): string {
-  if (station === 'workbench') return 'bancada';
-  if (station === 'campfire') return 'fogueira';
-  if (station === 'furnace') return 'forno';
+  if (station === 'workbench') return 'workbench';
+  if (station === 'campfire') return 'campfire';
+  if (station === 'furnace') return 'furnace';
   return station;
 }
 
 function toolLabelFor(kind: 'axe' | 'pickaxe', tier: number): string {
   const names =
     kind === 'axe'
-      ? ['mãos', 'machadinha', 'machado de cobre', 'machado de bronze']
-      : ['mãos', 'picareta de pedra', 'picareta de cobre', 'picareta de bronze'];
+      ? ['hands', 'hatchet', 'copper axe', 'bronze axe']
+      : ['hands', 'stone pickaxe', 'copper pickaxe', 'bronze pickaxe'];
   return names[Math.min(tier, names.length - 1)];
 }
 

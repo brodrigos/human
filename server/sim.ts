@@ -1,4 +1,4 @@
-/** Simulação autoritativa de uma sala: o servidor decide tudo. */
+/** Authoritative simulation of a room: the server decides everything. */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { WebSocket } from 'ws';
@@ -70,13 +70,13 @@ interface Waypoint {
   y: number;
 }
 
-/** Trecho de caminho compartilhado por andar-até e coletar. */
+/** Path segment shared by walk-to and gather. */
 interface Route {
-  /** Caminho em tiles (centros), já simplificado. Vazio/ausente = linha reta. */
+  /** Path in tiles (centers), already simplified. Empty/missing = straight line. */
   path?: Waypoint[];
-  /** Índice do próximo ponto do caminho. */
+  /** Index of the next path point. */
   wi?: number;
-  /** Ticks seguidos sem sair do lugar (para detectar que travou). */
+  /** Ticks in a row without moving (to detect that it is stuck). */
   stuck?: number;
 }
 
@@ -91,7 +91,7 @@ interface GatherJob extends Route {
   progress: number;
 }
 
-/** Um corte de escavação ou um aterro em andamento. */
+/** A dig cut or a fill in progress. */
 interface DigJob {
   x: number;
   y: number;
@@ -99,7 +99,7 @@ interface DigJob {
   progress: number;
 }
 
-/** Vizinhança de 8 tiles para a busca de caminho. */
+/** 8-tile neighborhood for path finding. */
 const NB: readonly (readonly [number, number])[] = [
   [1, 0],
   [-1, 0],
@@ -111,7 +111,7 @@ const NB: readonly (readonly [number, number])[] = [
   [-1, -1],
 ];
 
-/** Fila de prioridade mínima (array binário) para o A*. */
+/** Min priority queue (binary heap) for A*. */
 class MinHeap {
   private ids: number[] = [];
   private pri: number[] = [];
@@ -173,7 +173,7 @@ export interface SP {
   move: MoveIntent | null;
   job: GatherJob | null;
   dig: DigJob | null;
-  /** No barco: anda só na água. */
+  /** In the boat: moves only on water. */
   boat: boolean;
   inv: Inventory;
   dirtyInv: boolean;
@@ -190,18 +190,18 @@ interface SavedPlayer {
 
 interface SaveFile {
   seed: number;
-  /** Retângulo atual do mundo (o mapa cresce). */
+  /** Current world rectangle (the map grows). */
   ox?: number;
   oy?: number;
   w?: number;
   h?: number;
   spawnX?: number;
   spawnY?: number;
-  /** Tiles cavados: [índice, cortes]. */
+  /** Dug tiles: [index, cuts]. */
   cuts?: [number, number][];
-  /** Veios enterrados já encontrados (índices), para não nascerem de novo. */
+  /** Buried veins already found (indices), so they do not appear again. */
   veins?: number[];
-  /** Árvores plantadas por mudas: nascem de novo ao carregar a sala. */
+  /** Trees planted from saplings: they grow again when the room loads. */
   planted?: { id: number; x: number; y: number }[];
   nodes: { id: number; gone: boolean; regrowAt: number }[];
   structures: SStruct[];
@@ -218,7 +218,7 @@ export function clampName(name: unknown): string {
     .replace(/[\u0000-\u001f<>]/g, '')
     .trim()
     .slice(0, 16);
-  return s || 'Anônimo';
+  return s || 'Anonymous';
 }
 
 export function cleanRoom(id: string): string {
@@ -232,14 +232,14 @@ export class Room {
   readonly id: string;
   seed: number;
   world: World;
-  /** Canto do mundo na grade atual: muda quando o mapa cresce. */
+  /** World corner in the current grid: changes when the map grows. */
   ox = 0;
   oy = 0;
-  /** Nascimento em coordenadas do mundo (não muda ao crescer). */
+  /** Spawn in world coordinates (does not change when it grows). */
   spawnX = Math.floor(MAP_W / 2);
   spawnY = Math.floor(MAP_H / 2);
   nodes = new Map<number, SNode>();
-  /** Próximo id de recurso: árvores plantadas entram depois das do mapa. */
+  /** Next resource id: planted trees come after the map ones. */
   private nextNodeId = 0;
   structures = new Map<number, SStruct>();
   players = new Map<string, SP>();
@@ -253,19 +253,19 @@ export class Room {
   nextStructId = 1;
   nextChatId = 1;
   savedPlayers: Record<string, SavedPlayer> = {};
-  /** Cortes de escavação por tile (0 = chão original). */
+  /** Dig cuts per tile (0 = original ground). */
   cuts: number[] = [];
-  /** Chão original: aterrar nunca sobe acima disso. */
+  /** Original ground: filling never goes above it. */
   private baseTiles: number[] = [];
   private baseHeights: number[] = [];
-  /** Veios escondidos por índice de tile. */
+  /** Hidden veins by tile index. */
   private buried = new Map<number, { type: string; depth: number; taken: boolean }>();
-  /** Tiles do chão que mudaram desde o último tick. */
+  /** Ground tiles that changed since the last tick. */
   private dirtyTerrain = new Set<number>();
-  /** O mapa cresceu neste tick: o cliente precisa refazer o chão. */
+  /** The map grew this tick: the client must rebuild the ground. */
   private dirtyWorld: WorldMsg | null = null;
   private saveTimer = 0;
-  /** Tile livre (1) ou bloqueado (0): água, árvore de pé e construção sólida. */
+  /** Free tile (1) or blocked (0): water, standing tree and solid building. */
   private walk = new Uint8Array(0);
 
   constructor(id: string) {
@@ -296,12 +296,12 @@ export class Room {
     });
     if (saved) {
       for (const t of saved.planted ?? []) {
-        // Árvores plantadas usam ids negativos: nunca colidem com o mapa.
+        // Planted trees use negative ids: they never collide with the map.
         const id = t.id < 0 ? t.id : this.nextNodeId--;
         this.nodes.set(id, { id, type: 'tree', x: t.x, y: t.y, gone: false, regrowAt: 0 });
         this.nextNodeId = Math.min(this.nextNodeId, id - 1);
       }
-      // Chão escavado: a mesma conta do corte reconstrói altura e cova.
+      // Dug ground: the same cut math rebuilds height and pit.
       for (const [i, c] of saved.cuts ?? []) {
         if (!Number.isInteger(i) || i < 0 || i >= this.cuts.length) continue;
         const cut = Math.max(0, Math.min(MAX_CUT, Math.floor(c)));
@@ -335,10 +335,10 @@ export class Room {
     this.buildWalk();
   }
 
-  // ---------- colisão ----------
+  // ---------- collision ----------
 
-  /** Monta a grade de colisão de uma vez (consultar tile a tile seria caro no
-   *  tick: `walkable` roda várias vezes por jogador por segundo). */
+  /** Builds the collision grid in one pass (checking tile by tile would cost
+   *  on the tick: `walkable` runs several times per player per second). */
   private buildWalk(): void {
     const n = this.world.w * this.world.h;
     const walk = new Uint8Array(n);
@@ -352,7 +352,7 @@ export class Room {
     this.walk = walk;
   }
 
-  /** Recalcula a colisão de um tile depois de colher, nascer ou construir. */
+  /** Rebuilds the collision of one tile after a gather, growth or build. */
   private refreshWalk(tx: number, ty: number): void {
     if (tx < 0 || ty < 0 || tx >= this.world.w || ty >= this.world.h) return;
     let free = this.tileAt(tx + 0.5, ty + 0.5) !== TILE_WATER;
@@ -367,7 +367,7 @@ export class Room {
     this.walk[ty * this.world.w + tx] = free ? 1 : 0;
   }
 
-  // ---------- persistência ----------
+  // ---------- persistence ----------
 
   private file(): string {
     return join(SAVE_DIR, `${this.id}.json`);
@@ -421,11 +421,11 @@ export class Room {
       mkdirSync(dirname(this.file()), { recursive: true });
       writeFileSync(this.file(), JSON.stringify(payload));
     } catch (err) {
-      console.error('falha ao salvar sala', this.id, err);
+      console.error('failed to save room', this.id, err);
     }
   }
 
-  // ---------- mundo ----------
+  // ---------- world ----------
 
   tileAt(x: number, y: number): number {
     const tx = Math.floor(x);
@@ -452,7 +452,7 @@ export class Room {
     return this.freeAt(x, y, false);
   }
 
-  /** Passagem livre para quem anda a pé ou no barco. */
+  /** Free passage for walking or boating. */
   private freeAt(x: number, y: number, boat: boolean): boolean {
     const tx = Math.floor(x);
     const ty = Math.floor(y);
@@ -461,10 +461,10 @@ export class Room {
     return boat ? this.world.tiles[i] === TILE_WATER : this.walk[i] === 1;
   }
 
-  // ---------- caminho ----------
+  // ---------- path ----------
 
-  /** Tile livre mais próximo de (tx, ty), em anéis de 1 em 1. Serve para
-   *  clicar na água ou numa árvore e ainda assim andar até a margem. */
+  /** Nearest free tile to (tx, ty), in rings of 1. It lets you
+   *  click the water or a tree and still walk to the shore. */
   private nearestFree(tx: number, ty: number, boat: boolean): Waypoint | null {
     const w = this.world.w;
     const h = this.world.h;
@@ -490,7 +490,7 @@ export class Room {
     return null;
   }
 
-  /** A* em 8 direções, sem cortar quina. Devolve centros de tile até o destino. */
+  /** 8-direction A* without corner cutting. Returns tile centers up to the goal. */
   private astar(sx: number, sy: number, tx: number, ty: number, boat: boolean): Waypoint[] | null {
     const w = this.world.w;
     const h = this.world.h;
@@ -549,7 +549,7 @@ export class Room {
     return pts;
   }
 
-  /** A linha entre dois pontos passa só por tiles livres? */
+  /** Does the line between two points cross only free tiles? */
   private clearLine(x0: number, y0: number, x1: number, y1: number, boat: boolean): boolean {
     const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 0.2));
     for (let s = 1; s <= steps; s++) {
@@ -559,8 +559,8 @@ export class Room {
     return true;
   }
 
-  /** Corta os pontos do A* que não precisam: sem isso ele anda em zigue-zague
-   *  de tile em tile. */
+  /** Cuts the A* points that are not needed: without this it zig-zags
+   *  from tile to tile. */
   private simplify(px: number, py: number, pts: Waypoint[], boat: boolean): Waypoint[] {
     const out: Waypoint[] = [];
     let cx = px;
@@ -577,7 +577,7 @@ export class Room {
     return out;
   }
 
-  /** Caminho andável do ponto atual até (x, y), ou null se não houver. */
+  /** Walkable path from the current point to (x, y), or null if there is none. */
   private routeTo(px: number, py: number, x: number, y: number, boat: boolean): Waypoint[] | null {
     const goal = this.nearestFree(Math.floor(x), Math.floor(y), boat);
     if (!goal) return null;
@@ -594,7 +594,7 @@ export class Room {
     return this.simplify(px, py, path, boat);
   }
 
-  /** Segue o caminho guardado em `r`. Devolve se está andando, chegou ou travou. */
+  /** Follows the path stored in `r`. Returns moving, arrived or blocked. */
   private follow(p: SP, r: Route, dt: number): 'moving' | 'arrived' | 'blocked' {
     const path = r.path;
     if (!path || !path.length) return 'arrived';
@@ -621,12 +621,12 @@ export class Room {
     return 'arrived';
   }
 
-  // ---------- jogadores ----------
+  // ---------- players ----------
 
   addPlayer(token: string, name: string, ws: WebSocket): SP {
     const existing = [...this.players.values()].find((p) => p.token === token);
     if (existing) {
-      // Reconexão: retoma o personagem.
+      // Reconnect: resume the character.
       this.sockets.set(existing.id, ws);
       existing.name = name;
       existing.dirtyInv = true;
@@ -664,7 +664,7 @@ export class Room {
     this.players.set(id, p);
     this.sockets.set(id, ws);
     this.dirtyMeta = true;
-    this.systemChat(`${name} entrou na colônia.`);
+    this.systemChat(`${name} joined the colony.`);
     return p;
   }
 
@@ -676,7 +676,7 @@ export class Room {
         if (p) {
           this.savedPlayers[p.token] = { name: p.name, inv: p.inv, x: p.x, y: p.y, boat: p.boat };
           this.save();
-          this.systemChat(`${p.name} saiu.`);
+          this.systemChat(`${p.name} left.`);
           this.players.delete(id);
           this.dirtyMeta = true;
         }
@@ -736,7 +736,7 @@ export class Room {
     };
   }
 
-  // ---------- progressão ----------
+  // ---------- progression ----------
 
   era(): number {
     let era = 0;
@@ -749,28 +749,28 @@ export class Room {
     this.tech.add(d);
     this.dirtyMeta = true;
     const label = DISCOVERIES[d].name;
-    const who = by ? `${by.name} descobriu` : 'Descoberto';
+    const who = by ? `${by.name} discovered` : 'Discovered';
     this.broadcastToast(`${who}: ${label}!`, 'good');
     this.systemChat(`${who} ${label}.`);
   }
 
   objective(): string {
     if (!this.tech.has('tools_stone')) {
-      return 'Cate pedra, gravetos e fibra. Aperte C e faça uma corda e uma machadinha.';
+      return 'Pick up stone, sticks and fiber. Press C and make a cord and a stone hatchet.';
     }
     if (!this.hasStructure('workbench')) {
-      return 'Derrube árvores com a machadinha e construa uma bancada (B).';
+      return 'Cut trees with the hatchet and build a workbench (B).';
     }
     if (!this.tech.has('fire')) {
-      return 'Construa uma fogueira (B): com ela você faz carvão vegetal.';
+      return 'Build a campfire (B): it makes charcoal.';
     }
     if (!this.tech.has('ceramics')) {
-      return 'Junte 12 pedras e 5 argilas (margem do rio) e construa um forno (B).';
+      return 'Gather 12 stones and 5 clay (from the water edge) and build a furnace (B).';
     }
     if (!this.tech.has('copper')) {
-      return 'Minere cobre nas rochas verdes. Cave fundo no morro: os veios maiores ficam embaixo.';
+      return 'Mine copper from the green rocks. Dig deep in the hills: the bigger veins are below.';
     }
-    return 'Cobre dominado. Faça fios e o martelo — ferro e eletricidade são a próxima fase.';
+    return 'Copper mastered. Make wire and the hammer — iron and electricity are the next phase.';
   }
 
   hasStructure(kind: string): boolean {
@@ -786,7 +786,7 @@ export class Room {
     return false;
   }
 
-  // ---------- inventário ----------
+  // ---------- inventory ----------
 
   addItem(p: SP, item: string, count: number): void {
     p.inv[item] = (p.inv[item] ?? 0) + count;
@@ -806,7 +806,7 @@ export class Room {
     p.dirtyInv = true;
   }
 
-  // ---------- ações ----------
+  // ---------- actions ----------
 
   toast(p: SP, text: string, kind: 'good' | 'bad' | 'info' = 'info'): void {
     const ws = this.sockets.get(p.id);
@@ -868,41 +868,41 @@ export class Room {
     const path = this.routeTo(p.x, p.y, x, y, p.boat);
     if (!path) {
       p.move = null;
-      this.toast(p, 'Não tem caminho até aí.', 'bad');
+      this.toast(p, 'There is no path there.', 'bad');
       return;
     }
     const end = path.length ? path[path.length - 1] : { x, y };
     p.move = { mode: 'goto', dx: end.x, dy: end.y, path, wi: 0, stuck: 0 };
   }
 
-  /** Entra ou sai do barco. O barco fica no inventário: não se perde na água. */
+  /** Gets in or out of the boat. The boat stays in the inventory: it is not lost in the water. */
   toggleBoat(p: SP): void {
     this.stop(p);
     if (p.boat) {
       const spot = this.nearestFree(Math.floor(p.x), Math.floor(p.y), false);
       if (!spot || Math.hypot(spot.x - p.x, spot.y - p.y) > 3.2) {
-        this.toast(p, 'Precisa de terra por perto para desembarcar.', 'bad');
+        this.toast(p, 'You need land nearby to get out.', 'bad');
         return;
       }
       p.x = spot.x;
       p.y = spot.y;
       p.boat = false;
-      this.toast(p, 'Você desceu do barco.', 'good');
+      this.toast(p, 'You got out of the boat.', 'good');
       return;
     }
     if ((p.inv.boat ?? 0) <= 0) {
-      this.toast(p, 'Você não tem barco. Fabrique um na bancada.', 'bad');
+      this.toast(p, 'You have no boat. Make one at the workbench.', 'bad');
       return;
     }
     const spot = this.nearestFree(Math.floor(p.x), Math.floor(p.y), true);
     if (!spot || Math.hypot(spot.x - p.x, spot.y - p.y) > 3.2) {
-      this.toast(p, 'Chegue perto da água para entrar no barco.', 'bad');
+      this.toast(p, 'Get close to the water to get in the boat.', 'bad');
       return;
     }
     p.x = spot.x;
     p.y = spot.y;
     p.boat = true;
-    this.toast(p, 'Barco na água. Ande pelo mar e aperte V para descer numa ilha.', 'good');
+    this.toast(p, 'Boat in the water. Sail the sea and press V to get out on an island.', 'good');
   }
 
   stop(p: SP): void {
@@ -913,7 +913,7 @@ export class Room {
 
   gather(p: SP, nodeId: number): void {
     if (p.boat) {
-      this.toast(p, 'Desça do barco (V) para coletar.', 'bad');
+      this.toast(p, 'Get out of the boat (V) to gather.', 'bad');
       return;
     }
     const node = this.nodes.get(nodeId);
@@ -921,7 +921,7 @@ export class Room {
     if (node.gone) {
       this.toast(
         p,
-        node.regrowAt > 0 ? 'Esse recurso foi coletado. Ele volta a crescer.' : 'Isso não volta mais.',
+        node.regrowAt > 0 ? 'That resource was gathered. It grows back.' : 'That never comes back.',
         'bad',
       );
       return;
@@ -931,26 +931,26 @@ export class Room {
     if (def.tool) {
       const tier = toolTier(p.inv, def.tool);
       if (tier < def.tier) {
-        this.toast(p, `Precisa de ${toolLabel(def.tool, def.tier)}.`, 'bad');
+        this.toast(p, `You need ${toolLabel(def.tool, def.tier)}.`, 'bad');
         return;
       }
     }
     if (Math.hypot(node.x + 0.5 - p.x, node.y + 0.5 - p.y) > 30) {
-      this.toast(p, 'Recurso longe demais — ande até perto dele.', 'bad');
+      this.toast(p, 'Resource too far away — walk closer.', 'bad');
       return;
     }
     p.move = null;
     p.dig = null;
-    // Coletar também anda: sem caminho o personagem travava na árvore vizinha.
+    // Gathering also moves: without a path the character got stuck on a nearby tree.
     p.job = { nodeId, progress: 0, path: this.routeTo(p.x, p.y, node.x + 0.5, node.y + 0.5, false) ?? undefined, wi: 0, stuck: 0 };
   }
 
-  // ---------- edição do terreno ----------
+  // ---------- terrain editing ----------
 
-  /** Começa a cavar (ou aterrar) um tile. O corte acontece ao fim do golpe. */
+  /** Starts a dig (or fill) on one tile. The change happens at the end of the strike. */
   private startTerrain(p: SP, x: number, y: number, fill: boolean): void {
     if (p.boat) {
-      this.toast(p, 'Desça do barco (V) para mexer no chão.', 'bad');
+      this.toast(p, 'Get out of the boat (V) to work the ground.', 'bad');
       return;
     }
     if (!Number.isInteger(x) || !Number.isInteger(y)) return;
@@ -959,54 +959,54 @@ export class Room {
     const i = y * this.world.w + x;
     const tile = this.world.tiles[i];
     if (tile === TILE_WATER) {
-      this.toast(p, 'Não dá para mexer no chão da água.', 'bad');
+      this.toast(p, 'You cannot dig the water floor.', 'bad');
       return;
     }
     if (Math.hypot(x + 0.5 - p.x, y + 0.5 - p.y) > DIG_RANGE) {
-      this.toast(p, 'Chegue mais perto do chão.', 'bad');
+      this.toast(p, 'Get closer to the ground.', 'bad');
       return;
     }
     const node = this.nodeAt(x, y);
     if (node && !node.gone) {
-      this.toast(p, 'Tem um recurso aí. Colete antes.', 'bad');
+      this.toast(p, 'There is a resource there. Gather it first.', 'bad');
       return;
     }
     if (this.structAt(x, y)) {
-      this.toast(p, 'Tem uma construção aí.', 'bad');
+      this.toast(p, 'There is a building there.', 'bad');
       return;
     }
     const cut = this.cuts[i];
     if (fill) {
       if (cut <= 0) {
-        this.toast(p, 'Este chão já está no nível original.', 'bad');
+        this.toast(p, 'This ground is already at its original level.', 'bad');
         return;
       }
       if ((p.inv.soil ?? 0) <= 0) {
-        this.toast(p, 'Falta terra. Escave em chão macio para juntar.', 'bad');
+        this.toast(p, 'No soil left. Dig soft ground to get more.', 'bad');
         return;
       }
       this.pay(p, { soil: 1 });
     } else {
       if (cut >= MAX_CUT) {
-        this.toast(p, 'A cova já está funda. Aterre para cavar de novo.', 'bad');
+        this.toast(p, 'The pit is already deep. Fill it to dig again.', 'bad');
         return;
       }
       if (digHeight(this.baseHeights[i], cut + 1) < SEA_LEVEL + 0.02) {
-        this.toast(p, 'Aqui não cavo mais fundo: a água entraria.', 'bad');
+        this.toast(p, 'No deeper here: the water would come in.', 'bad');
         return;
       }
       if (tile === TILE_ROCK && toolTier(p.inv, 'pickaxe') < 1) {
-        this.toast(p, 'Rocha precisa de picareta de pedra.', 'bad');
+        this.toast(p, 'Rock needs a stone pickaxe.', 'bad');
         return;
       }
       const vein = this.buried.get(i);
       if (vein && !vein.taken && cut + 1 === vein.depth) {
         if (toolTier(p.inv, 'pickaxe') < 1) {
-          this.toast(p, 'Bateu em minério: precisa de picareta de pedra.', 'bad');
+          this.toast(p, 'You hit ore: you need a stone pickaxe.', 'bad');
           return;
         }
         if (vein.type === 'iron' && toolTier(p.inv, 'pickaxe') < 3) {
-          this.toast(p, 'Ferro duro demais: precisa de picareta de bronze.', 'bad');
+          this.toast(p, 'Iron is too hard: you need a bronze pickaxe.', 'bad');
           return;
         }
       }
@@ -1024,47 +1024,47 @@ export class Room {
     this.startTerrain(p, x, y, true);
   }
 
-  /** Planta uma muda: nasce uma árvore nova, ou o toco volta a crescer. */
+  /** Plants a sapling: a new tree grows, or the stump grows back. */
   plant(p: SP, x: number, y: number): void {
     if (p.boat) {
-      this.toast(p, 'Desça do barco (V) para plantar.', 'bad');
+      this.toast(p, 'Get out of the boat (V) to plant.', 'bad');
       return;
     }
     if (!Number.isInteger(x) || !Number.isInteger(y)) return;
     if (x < 0 || y < 0 || x >= this.world.w || y >= this.world.h) return;
     if ((p.inv.sapling ?? 0) <= 0) {
-      this.toast(p, 'Falta muda. Derrube árvores para juntar.', 'bad');
+      this.toast(p, 'No sapling. Cut trees to get more.', 'bad');
       return;
     }
     if (Math.hypot(x + 0.5 - p.x, y + 0.5 - p.y) > DIG_RANGE) {
-      this.toast(p, 'Chegue mais perto do chão.', 'bad');
+      this.toast(p, 'Get closer to the ground.', 'bad');
       return;
     }
     if (Math.abs(x + 0.5 - p.x) < 0.5 && Math.abs(y + 0.5 - p.y) < 0.5) {
-      this.toast(p, 'Saia de cima do tile.', 'bad');
+      this.toast(p, 'Move off this tile.', 'bad');
       return;
     }
     const i = y * this.world.w + x;
     const base = this.baseTiles[i];
     if (base !== TILE_GRASS && base !== TILE_FOREST && base !== TILE_HILL) {
-      this.toast(p, 'Árvore só nasce em campo, floresta ou morro.', 'bad');
+      this.toast(p, 'Trees only grow on grass, forest or hill.', 'bad');
       return;
     }
     if (this.cuts[i] > 0) {
-      this.toast(p, 'Aterre a cova antes de plantar.', 'bad');
+      this.toast(p, 'Fill the pit before you plant.', 'bad');
       return;
     }
     if (this.structAt(x, y)) {
-      this.toast(p, 'Tem uma construção aí.', 'bad');
+      this.toast(p, 'There is a building there.', 'bad');
       return;
     }
     const node = this.nodeAt(x, y);
     if (node && !node.gone) {
-      this.toast(p, 'Já tem um recurso aí.', 'bad');
+      this.toast(p, 'There is already a resource there.', 'bad');
       return;
     }
     if (node && node.type !== 'tree') {
-      this.toast(p, 'Esse chão já deu pedra e não volta.', 'bad');
+      this.toast(p, 'This ground already gave stone and never comes back.', 'bad');
       return;
     }
     this.pay(p, { sapling: 1 });
@@ -1078,7 +1078,7 @@ export class Room {
       this.dirtyNodes.add(id);
     }
     this.refreshWalk(x, y);
-    this.toast(p, 'Muda plantada. Nasceu uma árvore.', 'good');
+    this.toast(p, 'Sapling planted. A tree grew.', 'good');
   }
 
   private tickDig(p: SP, dt: number): void {
@@ -1093,7 +1093,7 @@ export class Room {
     else this.applyCut(p, d.x, d.y);
   }
 
-  /** Um corte: o chão desce, sai terra ou pedra, e o veio pode aparecer. */
+  /** One cut: the ground goes down, soil or stone comes out, and a vein may show. */
   private applyCut(p: SP, x: number, y: number): void {
     const i = y * this.world.w + x;
     const cut = this.cuts[i];
@@ -1110,33 +1110,33 @@ export class Room {
       this.world.tiles[i] = TILE_ROCK;
       const def = NODES[vein.type];
       const drop = def?.yields[0];
-      // Veio fundo é maior: rende 2 a 3 vezes mais que um veio de superfície.
+      // A deep vein is bigger: it yields 2 to 3 times more than a surface vein.
       const bonus = vein.depth >= 6 ? 3 : vein.depth >= 3 ? 2 : 1;
       if (drop) {
         const count = drop.count * bonus;
         this.addItem(p, drop.item, count);
-        this.toast(p, `Veio encontrado: +${count} ${itemName(drop.item)}!`, 'good');
+        this.toast(p, `Vein found: +${count} ${itemName(drop.item)}!`, 'good');
       }
-      this.systemChat(`${p.name} achou ${def?.name ?? vein.type} ao cavar.`);
+      this.systemChat(`${p.name} found ${def?.name ?? vein.type} while digging.`);
     } else if (tile === TILE_ROCK) {
-      this.toast(p, '+1 Pedra', 'good');
+      this.toast(p, '+1 Stone', 'good');
     } else {
-      this.toast(p, '+1 Terra', 'good');
+      this.toast(p, '+1 Soil', 'good');
     }
-    // Prospecção: no primeiro corte, avisa se tem veio escondido por perto.
-    // Sem isso o jogador cava no escuro e nunca descobre onde procurar.
+    // Prospecting: on the first cut, it tells you if a hidden vein is nearby.
+    // Without this the player digs blind and never learns where to look.
     if (!hitVein && cut === 0) {
       const near = this.nearbyVein(x, y);
       if (near) {
-        const where = near.depth > 3 ? 'no fundo' : 'por perto';
-        this.toast(p, `Sinal de ${NODES[near.type]?.name ?? near.type} ${where}. Cave ao redor.`, 'info');
+        const where = near.depth > 3 ? 'deep down' : 'nearby';
+        this.toast(p, `A sign of ${NODES[near.type]?.name ?? near.type} ${where}. Dig around.`, 'info');
       }
     }
     this.dirtyTerrain.add(i);
     this.refreshWalk(x, y);
   }
 
-  /** Veio escondido mais próximo (até 2 tiles) e a profundidade dele. */
+  /** Nearest hidden vein (up to 2 tiles away) and its depth. */
   private nearbyVein(x: number, y: number): { type: string; depth: number } | null {
     let best: { type: string; depth: number } | null = null;
     let bestD = 99;
@@ -1154,7 +1154,7 @@ export class Room {
     return best;
   }
 
-  /** Devolve um corte de terra: o chão sobe até o nível original. */
+  /** Gives back one layer of soil: the ground rises to its original level. */
   private applyFill(p: SP, x: number, y: number): void {
     const i = y * this.world.w + x;
     const cut = this.cuts[i];
@@ -1164,22 +1164,22 @@ export class Room {
     if (cut - 1 === 0) this.world.tiles[i] = this.baseTiles[i];
     this.dirtyTerrain.add(i);
     this.refreshWalk(x, y);
-    this.toast(p, cut - 1 === 0 ? 'Chão aterrado.' : 'Mais um pouco de terra.', 'good');
+    this.toast(p, cut - 1 === 0 ? 'Ground filled.' : 'One more layer of soil.', 'good');
   }
 
   craft(p: SP, recipeId: string): void {
     const r = recipeById(recipeId);
     if (!r) return;
     if (r.requires && !r.requires.every((d) => this.tech.has(d))) {
-      this.toast(p, 'Essa receita ainda não foi descoberta.', 'bad');
+      this.toast(p, 'That recipe is not discovered yet.', 'bad');
       return;
     }
     if (r.station && !this.nearStation(p, r.station)) {
-      this.toast(p, `Precisa de ${stationName(r.station)} por perto.`, 'bad');
+      this.toast(p, `You need a ${stationName(r.station)} nearby.`, 'bad');
       return;
     }
     if (!this.has(p, r.cost)) {
-      this.toast(p, 'Faltam materiais.', 'bad');
+      this.toast(p, 'Not enough materials.', 'bad');
       return;
     }
     this.pay(p, r.cost);
@@ -1194,38 +1194,38 @@ export class Room {
     const def = buildDef(kind);
     if (!def) return;
     if (p.boat) {
-      this.toast(p, 'Desça do barco (V) para construir.', 'bad');
+      this.toast(p, 'Get out of the boat (V) to build.', 'bad');
       return;
     }
     if (!Number.isInteger(x) || !Number.isInteger(y)) return;
     if (def.requires && !def.requires.every((d) => this.tech.has(d))) {
-      this.toast(p, 'Você ainda não sabe construir isso.', 'bad');
+      this.toast(p, 'You do not know how to build that yet.', 'bad');
       return;
     }
     if (Math.hypot(x + 0.5 - p.x, y + 0.5 - p.y) > BUILD_RANGE) {
-      this.toast(p, 'Longe demais para construir ali.', 'bad');
+      this.toast(p, 'Too far away to build there.', 'bad');
       return;
     }
     const t = this.tileAt(x, y);
     if (t < 0 || t === TILE_WATER) {
-      this.toast(p, 'Não dá para construir na água.', 'bad');
+      this.toast(p, 'You cannot build on water.', 'bad');
       return;
     }
     if (this.structAt(x, y)) {
-      this.toast(p, 'Já existe algo nesse tile.', 'bad');
+      this.toast(p, 'Something is already on that tile.', 'bad');
       return;
     }
     const node = this.nodeAt(x, y);
     if (node && !node.gone) {
-      this.toast(p, 'Tem um recurso aí. Colete antes de construir.', 'bad');
+      this.toast(p, 'There is a resource there. Gather it before you build.', 'bad');
       return;
     }
     if (Math.abs(x + 0.5 - p.x) < 0.5 && Math.abs(y + 0.5 - p.y) < 0.5) {
-      this.toast(p, 'Você está em cima do tile.', 'bad');
+      this.toast(p, 'You are standing on that tile.', 'bad');
       return;
     }
     if (!this.has(p, def.cost)) {
-      this.toast(p, `Faltam materiais: ${costLabel(def.cost)}.`, 'bad');
+      this.toast(p, `Not enough materials: ${costLabel(def.cost)}.`, 'bad');
       return;
     }
     this.pay(p, def.cost);
@@ -1238,19 +1238,19 @@ export class Room {
     this.dirtyStructs.add(st.id);
     this.refreshWalk(x, y);
     if (def.unlock) this.unlock(def.unlock, p);
-    this.toast(p, `${def.name} construída.`, 'good');
+    this.toast(p, `${def.name} built.`, 'good');
   }
 
   demolish(p: SP, sid: number): void {
     const st = this.structures.get(sid);
     if (!st) return;
     if (Math.hypot(st.x + 0.5 - p.x, st.y + 0.5 - p.y) > BUILD_RANGE) {
-      this.toast(p, 'Longe demais para demolir.', 'bad');
+      this.toast(p, 'Too far away to demolish.', 'bad');
       return;
     }
     const def = buildDef(st.kind);
     if (!def) return;
-    // Devolve metade dos materiais.
+    // Returns half of the materials.
     for (const [id, n] of Object.entries(def.cost)) this.addItem(p, id, Math.max(1, Math.floor(n / 2)));
     if (st.items) for (const [id, n] of Object.entries(st.items)) this.addItem(p, id, n);
     if (st.furnace) {
@@ -1261,7 +1261,7 @@ export class Room {
     this.structures.delete(sid);
     this.dirtyStructs.add(sid);
     this.refreshWalk(st.x, st.y);
-    this.toast(p, `${def.name} demolida; metade dos materiais voltou.`);
+    this.toast(p, `${def.name} demolished; half of the materials came back.`);
   }
 
   furnaceAction(p: SP, sid: number, op: 'load' | 'take', item?: string): void {
@@ -1282,20 +1282,20 @@ export class Room {
     if ((p.inv[item] ?? 0) <= 0) return;
     if (FUELS.has(item)) {
       if (f.fuel && f.fuel !== item && f.fuelN > 0) {
-        this.toast(p, 'Esvazie o combustível atual antes de trocar.', 'bad');
+        this.toast(p, 'Empty the current fuel before you change it.', 'bad');
         return;
       }
       f.fuel = item;
       f.fuelN += 1;
     } else if (SMELTS[item]) {
       if (f.input && f.input !== item && f.inputN > 0) {
-        this.toast(p, 'Termine a fornada atual antes de trocar o minério.', 'bad');
+        this.toast(p, 'Finish the current batch before you change the ore.', 'bad');
         return;
       }
       f.input = item;
       f.inputN += 1;
     } else {
-      this.toast(p, 'O forno só aceita minério de cobre, argila ou combustível.', 'bad');
+      this.toast(p, 'The furnace only takes copper ore, clay or fuel.', 'bad');
       return;
     }
     this.pay(p, { [item]: 1 });
@@ -1325,9 +1325,9 @@ export class Room {
     this.dirtyStructs.add(sid);
   }
 
-  // ---------- crescimento do mapa ----------
+  // ---------- map growth ----------
 
-  /** Chegou perto da borda: o mundo ganha uma faixa nova daquele lado. */
+  /** A player reached the edge: the world gains a new band on that side. */
   private maybeGrow(): void {
     let addL = 0;
     let addT = 0;
@@ -1343,7 +1343,7 @@ export class Room {
     this.grow(addL, addT, addR, addB);
   }
 
-  /** Refaz o mundo num retângulo maior e muda tudo junto para a nova grade. */
+  /** Rebuilds the world in a bigger rectangle and moves everything to the new grid. */
   private grow(addL: number, addT: number, addR: number, addB: number): void {
     const ow = this.world.w;
     const oh = this.world.h;
@@ -1368,13 +1368,13 @@ export class Room {
       buried.set((y + addT) * nw + (x + addL), v);
     }
     this.buried = buried;
-    // As covas e os veios já abertos continuam abertos no chão novo.
+    // Open pits and veins stay open on the new ground.
     for (let i = 0; i < cuts.length; i++) {
       if (cuts[i] <= 0) continue;
       this.world.heights[i] = digHeight(this.baseHeights[i], cuts[i]);
       if (buried.get(i)?.taken) this.world.tiles[i] = TILE_ROCK;
     }
-    // Entidades antigas andam junto com a grade...
+    // Old entities move with the grid...
     for (const n of this.nodes.values()) {
       n.x += addL;
       n.y += addT;
@@ -1391,7 +1391,7 @@ export class Room {
       if (p.job?.path) for (const w of p.job.path) { w.x += addL; w.y += addT; }
       if (p.dig) { p.dig.x += addL; p.dig.y += addT; }
     }
-    // ...e os recursos da faixa nova já vêm na grade certa.
+    // ...and the new band resources already come in the right grid.
     for (const n of this.world.nodes) {
       if (this.nodes.has(n.id)) continue;
       this.nodes.set(n.id, { id: n.id, type: n.type, x: n.x, y: n.y, gone: false, regrowAt: 0 });
@@ -1478,7 +1478,7 @@ export class Room {
       this.step(p, cx - p.x, cy - p.y, dt);
       return;
     }
-    // Coleta em progresso.
+    // Gathering in progress.
     let rate = 1 / def.duration;
     if (def.tool && toolTier(p.inv, def.tool) > def.tier) rate *= 1.3;
     job.progress = Math.min(1, job.progress + dt * rate);
@@ -1495,7 +1495,7 @@ export class Room {
       if (def.respawn <= 0) {
         this.toast(
           p,
-          node.type === 'tree' ? 'Derrubada. Plante uma muda para nascer outra.' : 'Não volta mais.',
+          node.type === 'tree' ? 'Cut down. Plant a sapling to grow another.' : 'Never comes back.',
           'info',
         );
       }
@@ -1515,7 +1515,7 @@ export class Room {
       return;
     }
     if (r === 'blocked') {
-      // Algo entrou no caminho (árvore colhida, construção): recalcula.
+      // Something blocked the path (gathered tree, building): recalculate.
       const path = this.routeTo(p.x, p.y, m.dx, m.dy, p.boat);
       if (path && path.length) {
         m.path = path;
@@ -1527,7 +1527,7 @@ export class Room {
     }
   }
 
-  /** Inclinação (altura por tile) no sentido do passo: >0 subindo, <0 descendo. */
+  /** Slope (height per tile) in the step direction: >0 uphill, <0 downhill. */
   private slopeAt(x: number, y: number, dx: number, dy: number): number {
     const w = this.world.w;
     const h = this.world.h;
@@ -1546,7 +1546,7 @@ export class Room {
     if (len < 1e-5) return false;
     p.dx = dx / len;
     p.dy = dy / len;
-    // Sobe mais devagar, desce um pouco mais rápido: o morro ganha peso.
+    // Slower uphill, a bit faster downhill: the hill feels heavy.
     const rise = this.slopeAt(p.x, p.y, p.dx, p.dy);
     const pace = Math.max(0.72, Math.min(1.12, 1 - rise * 4.5));
     const dist = PLAYER_SPEED * dt * pace;
@@ -1569,7 +1569,7 @@ export class Room {
     return moved;
   }
 
-  // ---------- mensagens ----------
+  // ---------- messages ----------
 
   handle(p: SP, msg: ClientMsg): void {
     switch (msg.t) {
@@ -1620,7 +1620,7 @@ export class Room {
     }
   }
 
-  // ---------- rede ----------
+  // ---------- network ----------
 
   broadcastTick(): void {
     const players = [...this.players.values()].map((p) => this.playerInfo(p));
@@ -1668,14 +1668,14 @@ export class Room {
 }
 
 function toolLabel(kind: 'axe' | 'pickaxe', tier: number): string {
-  const names = kind === 'axe' ? ['mãos', 'machadinha', 'machado de cobre', 'machado de bronze'] : ['mãos', 'picareta de pedra', 'picareta de cobre', 'picareta de bronze'];
+  const names = kind === 'axe' ? ['hands', 'stone hatchet', 'copper axe', 'bronze axe'] : ['hands', 'stone pickaxe', 'copper pickaxe', 'bronze pickaxe'];
   return names[Math.min(tier, names.length - 1)];
 }
 
 function stationName(station: string): string {
-  if (station === 'workbench') return 'bancada';
-  if (station === 'campfire') return 'fogueira';
-  if (station === 'furnace') return 'forno';
+  if (station === 'workbench') return 'workbench';
+  if (station === 'campfire') return 'campfire';
+  if (station === 'furnace') return 'furnace';
   return station;
 }
 
@@ -1694,5 +1694,5 @@ function hashString(s: string): number {
   return h | 0;
 }
 
-// Reexports para o index do servidor.
+// Reexports for the server index.
 export { TICK_MS };

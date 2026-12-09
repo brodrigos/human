@@ -74,7 +74,7 @@ class Game implements GameRef {
     this.bindJoin();
     this.bindInput();
     this.loop();
-    console.info('%cColônia', 'color:#d9a441;font-weight:700', 'pronta. Boa colônia!');
+    console.info('%cColony', 'color:#d9a441;font-weight:700', 'ready. Have fun!');
   }
 
   // ---------- GameRef ----------
@@ -97,12 +97,12 @@ class Game implements GameRef {
     if (next) this.placement = null;
     this.renderer.ghost = null;
     this.ui.applyPlacement();
-    if (next === 'dig') this.toast('Modo cavar: toque no chão perto de você.', 'info');
-    else if (next === 'fill') this.toast('Modo aterrar: toque numa cova. Gasta 1 terra.', 'info');
-    else if (next === 'plant') this.toast('Modo plantar: toque em chão livre. Gasta 1 muda.', 'info');
+    if (next === 'dig') this.toast('Dig mode: tap the ground near you.', 'info');
+    else if (next === 'fill') this.toast('Fill mode: tap a hole. Uses 1 soil.', 'info');
+    else if (next === 'plant') this.toast('Plant mode: tap open ground. Uses 1 sapling.', 'info');
   }
 
-  /** Entrar ou sair do barco. O servidor confere água, terra e o item. */
+  /** Enter or leave the boat. The server checks water, land and the item. */
   toggleBoat(): void {
     if (!this.joined) return;
     this.send({ t: 'boat' });
@@ -120,7 +120,7 @@ class Game implements GameRef {
     this.ui.toast(text, kind);
   }
 
-  // ---------- conexão ----------
+  // ---------- connection ----------
 
   private bindJoin(): void {
     const form = document.getElementById('join-form') as HTMLFormElement;
@@ -133,7 +133,7 @@ class Game implements GameRef {
 
     form.addEventListener('submit', (e) => {
       e.preventDefault();
-      const name = (nameInput.value.trim() || 'Anônimo').slice(0, 16);
+      const name = (nameInput.value.trim() || 'Anonymous').slice(0, 16);
       const room = sanitizeRoom(roomInput.value) || 'colonia';
       localStorage.setItem(NAME_KEY, name);
       history.replaceState(null, '', `?sala=${encodeURIComponent(room)}`);
@@ -150,11 +150,11 @@ class Game implements GameRef {
 
   private onStatus(status: string): void {
     this.ui.setConnection(status);
-    if (!this.joined && (status === 'offline' || status === 'reconectando')) {
+    if (!this.joined && (status === 'offline' || status === 'reconnecting')) {
       document.getElementById('loading')?.classList.add('hidden');
       document.getElementById('join')?.classList.remove('hidden');
       const err = document.getElementById('join-error');
-      if (err) err.textContent = 'Servidor fora do ar. Rode "npm run dev" e tente de novo.';
+      if (err) err.textContent = 'Server is offline. Run "npm run dev" and try again.';
     }
   }
 
@@ -167,7 +167,7 @@ class Game implements GameRef {
     for (const c of m.chat) this.ui.chat(c.from, c.color, c.text, !c.from);
     const you = this.state.you();
     if (you) this.renderer.focus(you.x, you.y);
-    this.toast('Bem-vindo à colônia. O mapa é de todo mundo.', 'good');
+    this.toast('Welcome to the colony. The map belongs to everyone.', 'good');
   }
 
   private onTick(m: TickMsg): void {
@@ -181,7 +181,7 @@ class Game implements GameRef {
     this.refreshGhost();
   }
 
-  // ---------- entrada ----------
+  // ---------- input ----------
 
   private bindInput(): void {
     window.addEventListener('keydown', (e) => {
@@ -257,7 +257,7 @@ class Game implements GameRef {
         try {
           this.canvas.setPointerCapture(e.pointerId);
         } catch {
-          /* alguns navegadores antigos não suportam captura */
+          /* some older browsers do not support capture */
         }
         if (this.touchPoints.size >= 2) {
           this.touchStart = null;
@@ -347,17 +347,17 @@ class Game implements GameRef {
     this.send({ t: 'goto', x: tile.x + 0.5, y: tile.y + 0.5 });
   }
 
-  /** Cavar ou aterrar: perto, manda a ação; longe, anda até lá. */
+  /** Dig or fill: close by, send the action; far away, walk there. */
   private tryTerrain(tx: number, ty: number): void {
     const you = this.state.you();
     if (!you) return;
     const tile = this.state.tiles[ty * this.state.w + tx];
     if (tile === TILE_WATER) {
-      this.toast('Não dá para mexer no chão da água.', 'bad');
+      this.toast("You can't change the ground in the water.", 'bad');
       return;
     }
     if (Math.hypot(tx + 0.5 - you.x, ty + 0.5 - you.y) > DIG_RANGE) {
-      this.toast('Chegue perto do chão. Andando até lá — toque de novo.');
+      this.toast('Get closer to the ground. Walking there — tap again.');
       this.send({ t: 'goto', x: tx + 0.5, y: ty + 0.5 });
       return;
     }
@@ -382,7 +382,7 @@ class Game implements GameRef {
     const def = buildDef(this.placement);
     if (!def) return;
     if (!this.canPlace(this.placement, tx, ty)) {
-      this.toast(`Não dá para construir ${def.name} aí agora.`, 'bad');
+      this.toast(`You can't build ${def.name} there now.`, 'bad');
       return;
     }
     this.send({ t: 'build', kind: this.placement, x: tx, y: ty });
@@ -398,7 +398,7 @@ class Game implements GameRef {
       const dy = you.y - cy;
       const len = Math.hypot(dx, dy) || 1;
       this.send({ t: 'goto', x: cx + (dx / len) * 1.5, y: cy + (dy / len) * 1.5 });
-      this.toast('Andando até a estrutura…');
+      this.toast('Walking to the structure…');
       return;
     }
     this.setPanel({ kind: 'structure', sid: st.id });
@@ -469,13 +469,13 @@ class Game implements GameRef {
       sub.className = locked ? 'tt-bad' : 'tt-sub';
       sub.textContent = node.gone
         ? node.regrowAt > 0
-          ? `Volta a crescer em ${Math.max(0, Math.ceil((node.regrowAt - Date.now()) / 1000))}s`
+          ? `Grows back in ${Math.max(0, Math.ceil((node.regrowAt - Date.now()) / 1000))}s`
           : node.type === 'tree'
-            ? 'Derrubada — plante uma muda'
-            : 'Não volta mais'
+            ? 'Chopped down — plant a sapling'
+            : 'Gone for good'
         : locked
-          ? `Precisa de ${toolName(def.tool!, def.tier)}`
-          : 'Clique para coletar';
+          ? `Needs ${toolName(def.tool!, def.tier)}`
+          : 'Click to gather';
       el.append(sub);
       const yields = document.createElement('div');
       yields.className = 'tt-good';
@@ -491,24 +491,24 @@ class Game implements GameRef {
       const far = you ? Math.hypot(st.x + 0.5 - you.x, st.y + 0.5 - you.y) > INTERACT_RANGE + 0.7 : false;
       const sub = document.createElement('div');
       sub.className = far ? 'tt-sub' : 'tt-good';
-      sub.textContent = far ? 'Ande até aqui para usar' : 'Clique para abrir';
+      sub.textContent = far ? 'Walk here to use it' : 'Click to open';
       el.append(sub);
       if (st.furnace) {
         const info = document.createElement('div');
         info.className = 'tt-sub';
         info.textContent =
           st.furnace.progress > 0
-            ? 'Forno aceso, fundindo.'
+            ? 'Furnace lit, smelting.'
             : st.furnace.input && st.furnace.fuel
-              ? 'Forno pronto para acender.'
-              : 'Forno vazio.';
+              ? 'Furnace ready to light.'
+              : 'Furnace empty.';
         el.append(info);
       }
       if (st.items) {
         const total = Object.values(st.items).reduce((a, b) => a + b, 0);
         const info = document.createElement('div');
         info.className = 'tt-sub';
-        info.textContent = `${total} itens guardados`;
+        info.textContent = `${total} items stored`;
         el.append(info);
       }
     }
@@ -527,7 +527,7 @@ class Game implements GameRef {
     const now = performance.now();
     const dt = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
-    // Um erro de desenho não pode matar o laço: sem o rAF o jogo congela.
+    // A draw error cannot kill the loop: without rAF the game freezes.
     try {
       this.renderer.draw(dt);
       if (this.joined) {
@@ -538,7 +538,7 @@ class Game implements GameRef {
       const text = String((err as Error)?.message ?? err);
       if (text !== this.frameError) {
         this.frameError = text;
-        console.error('falha ao desenhar o quadro', err);
+        console.error('failed to draw the frame', err);
       }
     }
     requestAnimationFrame(this.loop);
@@ -566,10 +566,10 @@ class Game implements GameRef {
 
 function toolName(kind: 'axe' | 'pickaxe', tier: number): string {
   return kind === 'axe'
-    ? ['mãos', 'machadinha', 'machado de cobre', 'machado de bronze'][Math.min(3, tier)]
-    : ['mãos', 'picareta de pedra', 'picareta de cobre', 'picareta de bronze'][Math.min(3, tier)];
+    ? ['hands', 'hatchet', 'copper axe', 'bronze axe'][Math.min(3, tier)]
+    : ['hands', 'stone pickaxe', 'copper pickaxe', 'bronze pickaxe'][Math.min(3, tier)];
 }
 
-// Inicializa depois que o DOM está pronto (o script é module, executado após o parse).
+// Start after the DOM is ready (the script is a module, run after the parse).
 new Game();
 

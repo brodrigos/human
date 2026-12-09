@@ -16,17 +16,17 @@ export class ClientState {
   seed = 0;
   w = 0;
   h = 0;
-  /** Canto do mundo na grade atual. Muda quando o mapa cresce. */
+  /** World corner in the current grid. It changes when the map grows. */
   ox = 0;
   oy = 0;
-  /** Nascimento em coordenadas do mundo. */
+  /** Spawn in world coordinates. */
   spawnX = 0;
   spawnY = 0;
   tiles: number[] = [];
   heights: number[] = [];
-  /** Cortes de escavação por tile (0 = chão original). */
+  /** Dig cuts per tile (0 = original ground). */
   cuts: number[] = [];
-  /** Sobe quando o chão muda: o render reconstrói sombra, cores e malha. */
+  /** Goes up when the ground changes: the render rebuilds shadow, colors and mesh. */
   terrainVer = 0;
   nodes = new Map<number, NodeInfo>();
   structures = new Map<number, StructureInfo>();
@@ -37,7 +37,7 @@ export class ClientState {
   objective = '';
   chat: ChatMsg[] = [];
   nextChatId = 1;
-  /** Última vez que qualquer coisa visual mudou (para o HUD). */
+  /** Last time anything visual changed (for the HUD). */
   revision = 0;
 
   applyWelcome(m: WelcomeMsg): void {
@@ -88,8 +88,9 @@ export class ClientState {
   }
 
   /**
-   * O mapa cresceu. O chão é refeito da semente (a mesma conta do servidor) e
-   * tudo o que o jogador mudou (covas, veios abertos) é levado para a grade nova.
+   * The map grew. The ground is rebuilt from the seed (the same math as the
+   * server) and everything the player changed (pits, open veins) moves to the
+   * new grid.
    */
   applyWorld(m: WorldMsg): void {
     if (!this.w || !this.seed) return;
@@ -119,7 +120,7 @@ export class ClientState {
     this.tiles = tiles;
     this.heights = heights;
     this.cuts = cuts;
-    // Recursos: mantém o que já foi coletado e soma os da faixa nova.
+    // Resources: keep what was already gathered and add the new band.
     const nodes = new Map<number, NodeInfo>();
     for (const n of gen.nodes) nodes.set(n.id, { id: n.id, type: n.type, x: n.x, y: n.y, gone: false, regrowAt: 0 });
     for (const n of this.nodes.values()) {
