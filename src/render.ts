@@ -227,6 +227,22 @@ export class Renderer {
     return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy;
   }
 
+  /**
+   * Tile corner on screen. The mesh averages the four tiles that meet at the
+   * corner (the height texture is sampled between texel centers), so the corner
+   * of a dug tile does not sit at the dug level.
+   */
+  private cornerScreen(x: number, y: number): RPoint {
+    const z = this.camera.zoom;
+    const w = this.state.w;
+    const h = this.state.h;
+    const eAt = (tx: number, ty: number): number =>
+      this.hpx(Math.max(0, Math.min(w - 1, tx)), Math.max(0, Math.min(h - 1, ty)));
+    const e = (eAt(x - 1, y - 1) + eAt(x, y - 1) + eAt(x - 1, y) + eAt(x, y)) / 4;
+    const d = this.turn(x - this.camera.x, y - this.camera.y);
+    return { x: this.cx + (d.x - d.y) * HW * z, y: this.cy + (d.x + d.y) * HH * z - e };
+  }
+
   /** Tile base (no height): used to convert screen → tile. */
   private baseScreen(tx: number, ty: number): RPoint {
     const z = this.camera.zoom;
@@ -1412,64 +1428,120 @@ export class Renderer {
     g.restore();
   }
 
-  /** Pit: dark bottom, dirt wall and lit edge. */
+  /**
+   * Pit: the ground sinks, so the hole is drawn from the rim the mesh already
+   * has. The walls and the floor fill that drop with soil (or rock), which
+   * stops the smooth green slope of the sunk tile from showing through.
+   */
   private drawPit(tx: number, ty: number, cut: number): void {
     const g = this.g;
     const z = this.camera.zoom;
-    const p = this.tileScreen(tx, ty);
     const rock = this.state.tiles[ty * this.state.w + tx] === TILE_ROCK;
-    const hw = HW * z;
-    const hh = HH * z;
-    // The shape closes in the first 3 cuts; from the fourth on it only darkens.
-    const k = Math.min(1, cut / 3);
     const deep = Math.min(1, Math.max(0, (cut - 3) / 6));
-    // Inner wall: the top half stays in shadow.
-    g.beginPath();
-    g.moveTo(p.x, p.y - hh * 0.02);
-    g.lineTo(p.x + hw * 0.84, p.y + hh * 0.1);
-    g.lineTo(p.x, p.y + hh * 0.96);
-    g.lineTo(p.x - hw * 0.84, p.y + hh * 0.1);
-    g.closePath();
-    g.fillStyle = rock
-      ? `rgba(52,52,46,${Math.min(0.95, 0.32 + k * 0.25 + deep * 0.15)})`
-      : `rgba(58,40,24,${Math.min(0.95, 0.3 + k * 0.28 + deep * 0.15)})`;
-    g.fill();
-    // Steps: every 3 cuts adds a wall ring, so a deep pit looks like a mine dug
-    // in levels, not a black diamond.
-    const steps = Math.min(3, Math.floor((cut - 1) / 3));
-    for (let s = 0; s < steps; s++) {
-      const t = (s + 1) / (steps + 1);
-      const ww = hw * (0.72 - t * 0.32);
-      const wh = hh * (0.7 - t * 0.3);
+
+    // The rim sits on the ground the mesh draws: every corner moves 86% of the
+    // way from the dug center to its real corner, height included. The rest of
+    // the tile stays green, so the pit is a hole in the grass, not a brown tile.
+    const corners = [
+      this.cornerScreen(tx, ty), // top
+      this.cornerScreen(tx + 1, ty), // right
+      this.cornerScreen(tx + 1, ty + 1), // bottom
+      this.cornerScreen(tx, ty + 1), // left
+    ];
+    const mid = this.tileScreen(tx, ty);
+    // One height for the whole lip: the hole keeps the diamond shape of the
+    // grid even on a slope, so it reads as a hole and not as a tilted patch.
+    const lipY = (corners[0].y + corners[1].y + corners[2].y + corners[3].y) / 4;
+    const wall = Math.max(0, mid.y - lipY);
+    const rimScale = 0.86;
+    const hw = HW * z * rimScale;
+    const hh = HH * z * rimScale;
+    const ry = lipY + wall * 0.1;
+    const a = { x: mid.x, y: ry - hh };
+    const b = { x: mid.x + hw, y: ry };
+    const c = { x: mid.x, y: ry + hh };
+    const d = { x: mid.x - hw, y: ry };
+    // Floor: the same diamond, sunk to the dug level. The near edge is hidden
+    // by the lip, which is what makes the far wall look vertical.
+    const floor = 0.94 - deep * 0.04;
+    const fw = hw * floor;
+    const fh = hh * floor;
+    const fa = { x: mid.x, y: mid.y - fh };
+    const fb = { x: mid.x + fw, y: mid.y };
+    const fc = { x: mid.x, y: mid.y + fh };
+    const fd = { x: mid.x - fw, y: mid.y };
+
+    const path = (pts: RPoint[]): void => {
       g.beginPath();
-      g.moveTo(p.x, p.y - wh);
-      g.lineTo(p.x + ww, p.y + hh * 0.08);
-      g.lineTo(p.x, p.y + wh * 1.1);
-      g.lineTo(p.x - ww, p.y + hh * 0.08);
+      g.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y);
       g.closePath();
-      g.strokeStyle = rock
-        ? `rgba(166,162,148,${0.18 + s * 0.1})`
-        : `rgba(128,92,56,${0.2 + s * 0.1})`;
-      g.lineWidth = Math.max(1, 1.3 * z);
-      g.stroke();
-    }
-    // Bottom: deeper, darker and smaller.
-    g.beginPath();
-    const bottom = Math.max(0.16, 0.34 + k * 0.18 - deep * 0.08);
-    g.moveTo(p.x, p.y - hh * (0.16 + k * 0.2 + deep * 0.1));
-    g.lineTo(p.x + hw * bottom, p.y + hh * 0.08);
-    g.lineTo(p.x, p.y + hh * (0.26 + k * 0.22 + deep * 0.08));
-    g.lineTo(p.x - hw * bottom, p.y + hh * 0.08);
-    g.closePath();
-    g.fillStyle = rock ? 'rgba(20,20,18,0.92)' : 'rgba(24,16,10,0.92)';
+    };
+
+    // Inside the rim: wall at the top, floor at the dug level.
+    g.save();
+    path([a, b, c, d]);
+    g.clip();
+    const grad = g.createLinearGradient(0, a.y, 0, fc.y);
+    grad.addColorStop(0, rock ? '#5c5a54' : '#4a3420');
+    grad.addColorStop(0.3, rock ? '#3c3b37' : '#2e2114');
+    grad.addColorStop(1, rock ? '#232320' : '#171008');
+    g.fillStyle = grad;
+    path([a, b, c, d]);
     g.fill();
-    // Top edge catching light: sells the depth.
-    g.strokeStyle = rock ? 'rgba(176,172,156,0.4)' : 'rgba(202,168,118,0.4)';
+
+    g.fillStyle = rock ? '#2e2d2a' : '#1e150d';
+    path([fa, fb, fc, fd]);
+    g.fill();
+    g.strokeStyle = rock ? 'rgba(30,30,28,0.55)' : 'rgba(30,20,11,0.55)';
+    g.lineWidth = Math.max(1, 1.1 * z);
+    g.stroke();
+
+    // Loose earth on the floor, so it has a texture and is not a flat tone.
+    g.save();
+    path([fa, fb, fc, fd]);
+    g.clip();
+    g.fillStyle = rock ? 'rgba(170,168,156,0.32)' : 'rgba(152,118,80,0.38)';
+    for (let s = 0; s < 5; s++) {
+      const ang = hashTile(tx, ty, 80 + s) * Math.PI * 2;
+      const rad = Math.sqrt(hashTile(tx, ty, 90 + s)) * 0.55;
+      const px = mid.x + Math.cos(ang) * rad * fw;
+      const py = mid.y + Math.sin(ang) * rad * fh;
+      g.fillRect(px - 0.7, py - 0.7, 1.4, 1.4);
+    }
+    g.restore();
+
+    // Mine levels: a lit ledge every three cuts, on the far wall only.
+    const steps = Math.min(3, Math.floor((cut - 1) / 3));
+    if (steps > 0) {
+      g.strokeStyle = rock ? 'rgba(190,188,176,0.28)' : 'rgba(198,160,112,0.30)';
+      g.lineWidth = Math.max(1, 1.2 * z);
+      for (let s = 1; s <= steps; s++) {
+        const t = s / (steps + 1);
+        const at = (r: RPoint, f: RPoint): RPoint => ({ x: r.x + (f.x - r.x) * t, y: r.y + (f.y - r.y) * t });
+        const l = at(d, fd);
+        const top = at(a, fa);
+        const r = at(b, fb);
+        g.beginPath();
+        g.moveTo(l.x, l.y);
+        g.lineTo(top.x, top.y);
+        g.lineTo(r.x, r.y);
+        g.stroke();
+      }
+    }
+    g.restore();
+
+    // Rim: a dark contact line, then the cut soil, then the lit near lip.
+    g.strokeStyle = rock ? 'rgba(18,18,16,0.7)' : 'rgba(20,13,7,0.7)';
+    g.lineWidth = Math.max(1, 2 * z);
+    path([a, b, c, d]);
+    g.stroke();
+    g.strokeStyle = rock ? 'rgba(206,204,190,0.5)' : 'rgba(210,172,120,0.55)';
     g.lineWidth = Math.max(1, 1.6 * z);
     g.beginPath();
-    g.moveTo(p.x - hw * 0.84, p.y + hh * 0.1);
-    g.lineTo(p.x, p.y - hh * 0.02);
-    g.lineTo(p.x + hw * 0.84, p.y + hh * 0.1);
+    g.moveTo(d.x, d.y);
+    g.lineTo(c.x, c.y);
+    g.lineTo(b.x, b.y);
     g.stroke();
   }
 

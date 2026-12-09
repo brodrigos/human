@@ -2,7 +2,7 @@
 
 Co-op top-down sandbox: one shared map, a few friends, and almost nothing in your hands. The server owns the world; everyone plays in the same persistent room, gathers resources, crafts tools, builds a base, and digs the ground looking for ore.
 
-Work in progress (v0.1.5). The first phase goes up to copper.
+Work in progress (v0.1.6). The first phase goes up to copper.
 
 ![player digging near coal seams](docs/captura.png)
 
@@ -184,6 +184,7 @@ The server has the last word: the client only asks for actions and draws the sta
 
 ## Versions
 
+- **v0.1.6** — dug holes now show soil walls, a floor and a lit lip, so they read as holes and not as flat dark diamonds.
 - **v0.1.5** — the minimap turns together with the map view, so its north always matches the screen.
 - **v0.1.4** — biomes (plains, forests, deserts and snow-capped mountain ranges) and a 90° map view rotation with `Q` or the **Rotate** button.
 - **v0.1.3** — the whole game interface is now in English (HUD, panels, help, item names, chat messages and README).
