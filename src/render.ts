@@ -1695,58 +1695,6 @@ export class Renderer {
         }
       }
     }
-    // Grass blades lean over the hole; some tufts are pushed out on the lawn.
-    const blade = (cx: number, cy: number, angle: number, len: number, color: string): void => {
-      g.strokeStyle = color;
-      g.lineWidth = Math.max(0.7, 1.1 * z);
-      g.beginPath();
-      g.moveTo(cx, cy);
-      g.quadraticCurveTo(
-        cx + Math.cos(angle) * len * 0.5,
-        cy + Math.sin(angle) * len * 0.5 - len * 0.1,
-        cx + Math.cos(angle) * len,
-        cy + Math.sin(angle) * len - len * 0.2,
-      );
-      g.stroke();
-    };
-    const tuft = (cx: number, cy: number, ang: number, seed: number): void => {
-      const n = 2 + Math.floor(hashTile(tx, ty, seed + 40) * 3);
-      for (let b = 0; b < n; b++) {
-        const r1 = hashTile(tx, ty, seed + b * 3 + 1);
-        const r2 = hashTile(tx, ty, seed + b * 3 + 2);
-        blade(
-          cx,
-          cy,
-          ang + (r1 - 0.5) * 0.9,
-          (2.5 + r2 * 5) * z,
-          r2 > 0.55 ? 'rgba(128,156,84,0.92)' : 'rgba(99,128,64,0.92)',
-        );
-      }
-    };
-    for (let e = 0; e < openEdges.length; e++) {
-      const pts = openEdges[e];
-      for (let i = 0; i < pts.length - 1; i++) {
-        const p = pts[i];
-        const q = pts[i + 1];
-        const seg = Math.hypot(q.x - p.x, q.y - p.y);
-        const n = Math.max(1, Math.floor(seg / (13 * z)));
-        for (let k = 0; k < n; k++) {
-          const r = hashTile(tx, ty, 600 + e * 23 + i * 7 + k);
-          if (r < 0.3) continue;
-          const t = (k + 0.2 + r * 0.6) / n;
-          const cx = p.x + (q.x - p.x) * t;
-          const cy = p.y + (q.y - p.y) * t;
-          const mx = mid.x - cx;
-          const my = mid.y - cy;
-          const ml = Math.hypot(mx, my) || 1;
-          // Start just outside and lean over the lip, so the blades cross the
-          // rim and hide the line between grass and soil.
-          const sx = cx - (mx / ml) * 1.1 * z;
-          const sy = cy - (my / ml) * 1.1 * z;
-          tuft(sx, sy, Math.atan2(my / ml, mx / ml), 600 + e * 23 + i * 7 + k);
-        }
-      }
-    }
     for (let e = 0; e < openEdges.length; e++) {
       const pts = openEdges[e];
       for (let i = 0; i < pts.length - 1; i++) {
