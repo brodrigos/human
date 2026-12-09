@@ -1497,12 +1497,10 @@ export class Renderer {
       for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y);
       g.closePath();
     };
-    const pathLine = (pts: RPoint[]): void => {
-      g.beginPath();
-      g.moveTo(pts[0].x, pts[0].y);
-      for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y);
-    };
-    const floor = rock ? '#33322d' : '#312417';
+    const floor = rock ? '#3d3b36' : '#3a2b1b';
+    // Draw the wall lower than the mesh drops, so the hole reads as a shallow
+    // scrape in the lawn, not as a dark well.
+    const wallH = Math.min(wall * 0.6, fh * 1.5);
 
     // Floor of the whole pit, one flat tone, so neighbouring holes join with
     // no seam in the middle. The same tone as a stroke closes the hairline the
@@ -1511,7 +1509,7 @@ export class Renderer {
     g.fillStyle = floor;
     g.fill();
     g.strokeStyle = floor;
-    g.lineWidth = Math.max(0.6, 0.7 * z);
+    g.lineWidth = Math.max(0.5, 0.5 * z);
     g.lineJoin = 'round';
     g.stroke();
     g.lineJoin = 'miter';
@@ -1523,17 +1521,17 @@ export class Renderer {
 
     // Walls: only on open sides, and only the far half, which is the part you
     // can see from the camera. A merged side has no wall.
-    if (wall > 0.6) {
-      const grad = g.createLinearGradient(0, a.y, 0, a.y + wall);
-      grad.addColorStop(0, rock ? '#85837a' : '#84643f');
-      grad.addColorStop(0.55, rock ? '#56544e' : '#553b24');
+    if (wallH > 0.6) {
+      const grad = g.createLinearGradient(0, a.y, 0, a.y + wallH);
+      grad.addColorStop(0, rock ? '#95938a' : '#93714a');
+      grad.addColorStop(0.55, rock ? '#66645d' : '#6a4c30');
       grad.addColorStop(1, floor);
       g.fillStyle = grad;
       const band = (pts: RPoint[]): void => {
         g.beginPath();
         g.moveTo(pts[0].x, pts[0].y);
         for (const p of pts) g.lineTo(p.x, p.y);
-        for (let i = pts.length - 1; i >= 0; i--) g.lineTo(pts[i].x, pts[i].y + wall);
+        for (let i = pts.length - 1; i >= 0; i--) g.lineTo(pts[i].x, pts[i].y + wallH);
         g.closePath();
         g.fill();
       };
@@ -1542,7 +1540,7 @@ export class Renderer {
       // Soil grain on the walls: layers and loose earth, like the floor.
       const wallTex = (p: RPoint, q: RPoint, seed: number): void => {
         for (let s = 1; s <= 3; s++) {
-          const dy = (wall * s) / 4;
+          const dy = (wallH * s) / 4;
           g.strokeStyle =
             s % 2
               ? rock
@@ -1561,7 +1559,7 @@ export class Renderer {
           const t = hashTile(tx, ty, seed + s);
           const d = 0.12 + hashTile(tx, ty, seed + 20 + s) * 0.82;
           const px = p.x + (q.x - p.x) * t;
-          const py = p.y + (q.y - p.y) * t + wall * d;
+          const py = p.y + (q.y - p.y) * t + wallH * d;
           g.fillStyle =
             s % 2
               ? rock
@@ -1581,7 +1579,7 @@ export class Renderer {
         g.strokeStyle = rock ? 'rgba(190,188,176,0.26)' : 'rgba(198,160,112,0.28)';
         g.lineWidth = Math.max(1, 1.2 * z);
         for (let s = 1; s <= steps; s++) {
-          const dy = (wall * s) / (steps + 1);
+          const dy = (wallH * s) / (steps + 1);
           if (openN) {
             g.beginPath();
             g.moveTo(a.x, a.y + dy);
@@ -1621,12 +1619,6 @@ export class Renderer {
     if (openS) openEdges.push(sPts);
     if (openW) openEdges.push(wPts);
     g.lineCap = 'butt';
-    g.strokeStyle = rock ? 'rgba(28,28,24,0.09)' : 'rgba(34,28,18,0.1)';
-    g.lineWidth = Math.max(1, 3 * z);
-    for (const pts of openEdges) {
-      pathLine(pts);
-      g.stroke();
-    }
     // Loose soil spilling onto the lawn: short soft tongues, not a band. This
     // is what makes the ground change slowly from grass to turned earth.
     g.lineCap = 'round';
@@ -1635,24 +1627,36 @@ export class Renderer {
       for (let i = 0; i < pts.length - 1; i++) {
         const p = pts[i];
         const q = pts[i + 1];
-        for (let k = 0; k < 3; k++) {
+        for (let k = 0; k < 2; k++) {
           const r = hashTile(tx, ty, 760 + e * 19 + i * 7 + k);
           if (r < 0.3) continue;
-          const t = (k + 0.3 + r * 0.4) / 3;
+          const t = (k + 0.3 + r * 0.4) / 2;
           const cx = p.x + (q.x - p.x) * t;
           const cy = p.y + (q.y - p.y) * t;
           const mx = cx - mid.x;
           const my = cy - mid.y;
           const ml = Math.hypot(mx, my) || 1;
-          const d = (3 + r * 6) * z;
-          g.strokeStyle = rock
-            ? `rgba(120,118,108,${(0.16 + r * 0.16).toFixed(3)})`
-            : `rgba(98,72,44,${(0.16 + r * 0.16).toFixed(3)})`;
-          g.lineWidth = (2 + r * 4) * z;
-          g.beginPath();
-          g.moveTo(cx, cy);
-          g.lineTo(cx + (mx / ml) * d, cy + (my / ml) * d);
-          g.stroke();
+          const d = (2 + r * 7) * z;
+          // A few soft clumps of loose earth on the lawn, not a band.
+          for (let b = 0; b < 3; b++) {
+            const r2 = hashTile(tx, ty, 790 + e * 13 + i * 3 + k * 3 + b);
+            const off = (b - 1) * (1.4 + r2 * 2) * z;
+            const rad = (1.6 + r2 * 2.4) * z;
+            g.fillStyle = rock
+              ? `rgba(132,130,120,${(0.14 + r2 * 0.1).toFixed(3)})`
+              : `rgba(118,90,56,${(0.14 + r2 * 0.1).toFixed(3)})`;
+            g.beginPath();
+            g.ellipse(
+              cx + (mx / ml) * d - (my / ml) * off,
+              cy + (my / ml) * d + (mx / ml) * off,
+              rad,
+              rad * 0.8,
+              0,
+              0,
+              Math.PI * 2,
+            );
+            g.fill();
+          }
         }
       }
     }
@@ -1732,18 +1736,18 @@ export class Renderer {
       for (let i = 0; i < pts.length - 1; i++) {
         const p = pts[i];
         const q = pts[i + 1];
-        for (let k = 0; k < 2; k++) {
+        for (let k = 0; k < 3; k++) {
           const r = hashTile(tx, ty, 700 + e * 31 + i * 5 + k);
-          if (r < 0.35) continue;
-          const t = (k + 0.3 + r * 0.4) / 2;
+          if (r < 0.3) continue;
+          const t = (k + 0.2 + r * 0.5) / 3;
           const cx = p.x + (q.x - p.x) * t;
           const cy = p.y + (q.y - p.y) * t;
           const mx = cx - mid.x;
           const my = cy - mid.y;
           const ml = Math.hypot(mx, my) || 1;
-          const dd = (5 + r * 8) * z;
-          const s = (0.8 + r * 0.8) * z;
-          g.fillStyle = rock ? 'rgba(130,128,118,0.42)' : 'rgba(106,80,50,0.48)';
+          const dd = (5 + r * 16) * z;
+          const s = (0.7 + r * 1.1) * z;
+          g.fillStyle = rock ? 'rgba(140,138,128,0.45)' : 'rgba(120,92,58,0.5)';
           g.fillRect(cx + (mx / ml) * dd - s / 2, cy + (my / ml) * dd - s / 2, s, s);
         }
       }
