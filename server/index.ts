@@ -69,6 +69,9 @@ const server = createServer((req, res) => {
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 64 * 1024 });
 
 wss.on('connection', (ws: WebSocket) => {
+  alive.add(ws);
+  ws.on('pong', () => alive.add(ws));
+
   ws.on('message', (raw) => {
     let msg: ClientMsg;
     try {
@@ -108,6 +111,21 @@ wss.on('connection', (ws: WebSocket) => {
     conns.delete(ws);
   });
 });
+
+/** Conexões que responderam ao último ping. O Safari do iPhone às vezes deixa
+ *  o socket aberto no servidor sem ninguém do outro lado; sem isto a sala
+ *  acumula jogadores fantasmas. */
+const alive = new WeakSet<WebSocket>();
+setInterval(() => {
+  for (const ws of wss.clients) {
+    if (!alive.has(ws)) {
+      ws.terminate();
+      continue;
+    }
+    alive.delete(ws);
+    ws.ping();
+  }
+}, 30_000);
 
 let last = Date.now();
 setInterval(() => {

@@ -8,6 +8,15 @@ import { TILE_FOREST, TILE_GRASS, TILE_HILL, TILE_ROCK, TILE_SAND, TILE_WATER } 
 
 const H_MIN = 0.12;
 
+const GL_OPTIONS: WebGLContextAttributes = {
+  alpha: false,
+  antialias: false,
+  depth: false,
+  stencil: false,
+  premultipliedAlpha: false,
+  preserveDrawingBuffer: false,
+};
+
 const PALETTE: Record<number, [number, number, number][]> = {
   [TILE_SAND]: [
     [201, 177, 132],
@@ -373,17 +382,27 @@ export class TerrainGL {
 
   constructor() {
     this.canvas = document.createElement('canvas');
-    const gl = this.canvas.getContext('webgl2', {
-      alpha: false,
-      antialias: false,
-      depth: false,
-      stencil: false,
-      premultipliedAlpha: false,
-      preserveDrawingBuffer: false,
-    });
+    const gl = this.canvas.getContext('webgl2', GL_OPTIONS);
     if (!gl) return;
     this.gl = gl;
     this.ok = this.init();
+    // O iPhone derruba o contexto WebGL quando o jogo fica em segundo plano.
+    // Sem isto, o chão volta preto e o jogo parece travado.
+    this.canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      this.ok = false;
+    });
+    this.canvas.addEventListener('webglcontextrestored', () => {
+      this.gl = this.canvas.getContext('webgl2', GL_OPTIONS);
+      this.prog = null;
+      this.vao = null;
+      this.hTex = null;
+      this.cTex = null;
+      this.dTex = null;
+      this.uni = {};
+      this.uploadedStamp = -1;
+      this.ok = !!this.gl && this.init();
+    });
   }
 
   /** Fator de resolução do chão: o shader é caro e o chão é liso, então

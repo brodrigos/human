@@ -502,14 +502,25 @@ class Game implements GameRef {
 
   // ---------- loop ----------
 
+  private frameError = '';
+
   private loop = (): void => {
     const now = performance.now();
     const dt = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
-    this.renderer.draw(dt);
-    if (this.joined) {
-      this.ui.sync(now);
-      this.tickMove(now);
+    // Um erro de desenho não pode matar o laço: sem o rAF o jogo congela.
+    try {
+      this.renderer.draw(dt);
+      if (this.joined) {
+        this.ui.sync(now);
+        this.tickMove(now);
+      }
+    } catch (err) {
+      const text = String((err as Error)?.message ?? err);
+      if (text !== this.frameError) {
+        this.frameError = text;
+        console.error('falha ao desenhar o quadro', err);
+      }
     }
     requestAnimationFrame(this.loop);
   };
