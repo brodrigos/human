@@ -102,6 +102,12 @@ class Game implements GameRef {
     else if (next === 'plant') this.toast('Modo plantar: toque em chão livre. Gasta 1 muda.', 'info');
   }
 
+  /** Entrar ou sair do barco. O servidor confere água, terra e o item. */
+  toggleBoat(): void {
+    if (!this.joined) return;
+    this.send({ t: 'boat' });
+  }
+
   setPanel(panel: PanelState | null): void {
     this.digMode = null;
     if (panel) this.setPlacement(null);
@@ -165,7 +171,10 @@ class Game implements GameRef {
   }
 
   private onTick(m: TickMsg): void {
+    const ox = this.state.ox;
+    const oy = this.state.oy;
     this.state.applyTick(m);
+    if (m.world) this.renderer.shift(ox - m.world.ox, oy - m.world.oy);
     if (this.panel?.kind === 'structure' && !this.state.structures.has(this.panel.sid)) {
       this.setPanel(null);
     }
@@ -196,6 +205,8 @@ class Game implements GameRef {
         this.setDigMode('fill');
       } else if (k === 'p') {
         this.setDigMode('plant');
+      } else if (k === 'v') {
+        this.toggleBoat();
       } else if (k === 'escape') {
         if (!document.getElementById('help')?.classList.contains('hidden')) this.ui.toggleHelp(false);
         else if (this.digMode) this.setDigMode(null);

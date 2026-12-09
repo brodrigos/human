@@ -151,6 +151,17 @@ export class Renderer {
     this.focused = true;
   }
 
+  /** O mapa cresceu: a câmera e os personagens andam junto com a grade. */
+  shift(addL: number, addT: number): void {
+    if (!addL && !addT) return;
+    this.camera.x += addL;
+    this.camera.y += addT;
+    for (const p of this.interp.values()) {
+      p.x += addL;
+      p.y += addT;
+    }
+  }
+
   zoomBy(delta: number): void {
     this.camera.zoom = Math.max(0.7, Math.min(1.9, this.camera.zoom * (1 + delta)));
   }
@@ -1432,6 +1443,10 @@ export class Renderer {
     const color = player.color;
     const t = this.time;
     const digging = act?.kind === 'dig';
+    // No barco o personagem flutua no plano da água, não no fundo do mar.
+    if (player.boat) {
+      p.y = this.baseScreen(x, y).y - (SEA_LEVEL - H_MIN) * RELIEF * this.camera.pitch * z;
+    }
 
     // Direção na tela: (x − y) vai para a direita, (x + y) vem para a câmera.
     const fx = player.dx - player.dy;
@@ -1516,6 +1531,34 @@ export class Renderer {
       g.beginPath();
       g.ellipse(p.x, p.y + 1 * z, 5.4 * z, 2.2 * z, 0, 0, Math.PI * 2);
       g.fill();
+    }
+
+    // ---------- barco ----------
+    if (player.boat) {
+      const hw = 12.5 * z;
+      const hh = 6.2 * z;
+      const bobw = Math.sin(t * 2.4 + phase) * 1.2 * z;
+      g.fillStyle = '#6f4c2e';
+      g.beginPath();
+      g.moveTo(p.x - hw, p.y + bobw);
+      g.quadraticCurveTo(p.x, p.y + hh * 2.2 + bobw, p.x + hw, p.y + bobw);
+      g.quadraticCurveTo(p.x, p.y - hh * 0.9 + bobw, p.x - hw, p.y + bobw);
+      g.closePath();
+      g.fill();
+      g.fillStyle = '#8a6234';
+      g.beginPath();
+      g.ellipse(p.x, p.y + bobw, hw * 0.84, hh * 0.66, 0, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = 'rgba(38,26,16,0.65)';
+      g.lineWidth = 1.2 * z;
+      g.stroke();
+      g.strokeStyle = '#b98f5c';
+      g.lineWidth = 1.7 * z;
+      g.lineCap = 'round';
+      g.beginPath();
+      g.moveTo(p.x - hw * 0.15, p.y + bobw);
+      g.lineTo(p.x + hw * 0.95, p.y - hh * 0.6 + bobw);
+      g.stroke();
     }
 
     // ---------- pernas ----------

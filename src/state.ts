@@ -6,7 +6,9 @@ import type {
   StructureInfo,
   TickMsg,
   WelcomeMsg,
+  WorldMsg,
 } from '../shared/types.ts';
+import { generateWorld } from '../shared/worldgen.ts';
 
 export class ClientState {
   youId = '';
@@ -14,6 +16,12 @@ export class ClientState {
   seed = 0;
   w = 0;
   h = 0;
+  /** Canto do mundo na grade atual. Muda quando o mapa cresce. */
+  ox = 0;
+  oy = 0;
+  /** Nascimento em coordenadas do mundo. */
+  spawnX = 0;
+  spawnY = 0;
   tiles: number[] = [];
   heights: number[] = [];
   /** Cortes de escavação por tile (0 = chão original). */
@@ -38,6 +46,10 @@ export class ClientState {
     this.seed = m.seed;
     this.w = m.w;
     this.h = m.h;
+    this.ox = m.ox ?? 0;
+    this.oy = m.oy ?? 0;
+    this.spawnX = m.spawnX ?? Math.floor(m.w / 2);
+    this.spawnY = m.spawnY ?? Math.floor(m.h / 2);
     this.tiles = m.tiles;
     this.heights = m.heights;
     this.cuts = m.cuts ?? new Array<number>(m.w * m.h).fill(0);
@@ -55,6 +67,7 @@ export class ClientState {
   }
 
   applyTick(m: TickMsg): void {
+    if (m.world) this.applyWorld(m.world);
     if (m.players) this.players = new Map(m.players.map((p) => [p.id, p]));
     if (m.nodes) for (const n of m.nodes) this.nodes.set(n.id, n);
     if (m.terrain?.length) {
@@ -71,6 +84,65 @@ export class ClientState {
     if (m.tech) this.tech = m.tech;
     if (m.era !== undefined) this.era = m.era;
     if (m.objective) this.objective = m.objective;
+    this.revision++;
+  }
+
+  /**
+   * O mapa cresceu. O chão é refeito da semente (a mesma conta do servidor) e
+   * tudo o que o jogador mudou (covas, veios abertos) é levado para a grade nova.
+   */
+  applyWorld(m: WorldMsg): void {
+    if (!this.w || !this.seed) return;
+    const addL = this.ox - m.ox;
+    const addT = this.oy - m.oy;
+    const nw = m.w;
+    const nh = m.h;
+    const gen = generateWorld(this.seed, nw, nh, m.ox, m.oy, this.spawnX, this.spawnY);
+    const tiles = gen.tiles;
+    const heights = gen.heights;
+    const cuts = new Array<number>(nw * nh).fill(0);
+    for (let y = 0; y < this.h; y++) {
+      for (let x = 0; x < this.w; x++) {
+        const oi = y * this.w + x;
+        const c = this.cuts[oi] ?? 0;
+        if (!c) continue;
+        const ni = (y + addT) * nw + (x + addL);
+        cuts[ni] = c;
+        tiles[ni] = this.tiles[oi];
+        heights[ni] = this.heights[oi];
+      }
+    }
+    this.w = nw;
+    this.h = nh;
+    this.ox = m.ox;
+    this.oy = m.oy;
+    this.tiles = tiles;
+    this.heights = heights;
+    this.cuts = cuts;
+    // Recursos: mantém o que já foi coletado e soma os da faixa nova.
+    const nodes = new Map<number, NodeInfo>();
+    for (const n of gen.nodes) nodes.set(n.id, { id: n.id, type: n.type, x: n.x, y: n.y, gone: false, regrowAt: 0 });
+    for (const n of this.nodes.values()) {
+      const cur = nodes.get(n.id);
+      if (cur) {
+        cur.gone = n.gone;
+        cur.regrowAt = n.regrowAt;
+        continue;
+      }
+      n.x += addL;
+      n.y += addT;
+      nodes.set(n.id, n);
+    }
+    this.nodes = nodes;
+    for (const s of this.structures.values()) {
+      s.x += addL;
+      s.y += addT;
+    }
+    for (const p of this.players.values()) {
+      p.x += addL;
+      p.y += addT;
+    }
+    this.terrainVer++;
     this.revision++;
   }
 

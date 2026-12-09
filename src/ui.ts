@@ -34,6 +34,7 @@ export interface GameRef {
   send(msg: ClientMsg): void;
   setPlacement(kind: string | null): void;
   setDigMode(mode: 'dig' | 'fill' | 'plant' | null): void;
+  toggleBoat(): void;
   setPanel(panel: PanelState | null): void;
   toast(text: string, kind?: 'good' | 'bad' | 'info'): void;
 }
@@ -148,6 +149,7 @@ export class UI {
         else if (act === 'dig') this.game.setDigMode('dig');
         else if (act === 'fill') this.game.setDigMode('fill');
         else if (act === 'plant') this.game.setDigMode('plant');
+        else if (act === 'boat') this.game.toggleBoat();
         else if (act === 'chat') {
           const app = document.getElementById('app');
           const open = app?.classList.toggle('chat-open');
@@ -309,7 +311,7 @@ export class UI {
     const g = this.minimap.getContext('2d');
     if (!g || !s.w) return;
     const size = this.minimap.width;
-    const key = `${s.seed}:${size}:relief`;
+    const key = `${s.seed}:${size}:${s.w}x${s.h}:relief`;
     if (this.miniTerrainKey !== key) {
       const off = document.createElement('canvas');
       off.width = s.w;

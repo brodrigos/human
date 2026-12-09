@@ -2,16 +2,20 @@
 
 Sandbox cooperativo visto de cima: um mapa compartilhado, alguns amigos e quase nada nas mãos. O servidor manda no mundo; todo mundo joga na mesma sala persistente, junta recursos, fabrica ferramentas, constrói uma base e escava o chão atrás de minério.
 
-Projeto em desenvolvimento (v0.1.1). A meta da primeira fase vai até o cobre.
+Projeto em desenvolvimento (v0.1.2). A meta da primeira fase vai até o cobre.
 
 ![jogador cavando perto de veios de carvão](docs/captura.png)
 
 ## O que já existe
 
-- Mundo gerado com relevo contínuo, rio, costa, floresta, morro e rocha.
+- **Mapa infinito**: o mundo cresce conforme você explora. Cada lado ganha uma faixa nova quando alguém chega perto da borda.
+- **Ilhas e mar**: oceano fundo separa as terras. Só se chega às ilhas de barco; a pé a água bloqueia.
+- **Morros muito altos**, com paredões de rocha, já pensando nas cavernas dentro deles.
+- Mundo gerado com relevo contínuo, costa, floresta, morro e rocha.
 - Vários jogadores na mesma sala, com link de convite, chat e mundo salvo em disco.
 - Coleta de recursos com animação, ferramentas e tempo de trabalho.
-- Fabricação em cadeia: corda, machadinha, picareta, tábua, tijolo, carvão vegetal, barra de cobre, fio e martelo.
+- Fabricação em cadeia: corda, machadinha, picareta, tábua, tijolo, carvão vegetal, barra de cobre, fio, martelo e barco.
+- **Barco**: atravessa o mar e chega às ilhas. Entra e sai com `V` ou com o botão **Barco**.
 - Construções: fogueira, bancada, piso, parede, baú compartilhado e forno que funde cobre.
 - Eras e descobertas: Mãos → Pedra → Fogo → Cerâmica → Cobre.
 - **Edição do terreno**: cava-se o chão tile a tile (até 10 cortes) e aterra-se com a terra que sai da cova.
@@ -81,7 +85,9 @@ O servidor tem um teste de vida em `GET /health`, que responde `{"ok":true,"room
 
 ## Salvamento do mundo
 
-Cada sala é salva em `data/rooms/<sala>.json` a cada 30 segundos e quando um jogador sai. O arquivo guarda a semente do mapa, os cortes de escavação, os veios já encontrados, as árvores plantadas, os recursos colhidos, as construções, as descobertas, os baús, os fornos e os inventários.
+Cada sala é salva em `data/rooms/<sala>.json` a cada 30 segundos e quando um jogador sai. O arquivo guarda a semente do mapa, o tamanho atual do mundo, os cortes de escavação, os veios já encontrados, as árvores plantadas, os recursos colhidos, as construções, as descobertas, os baús, os fornos, o barco e os inventários.
+
+O mapa cresce no servidor e cada cliente refaz o chão novo a partir da mesma semente. Por isso o mundo continua igual para todo mundo, mesmo depois de crescer muito.
 
 Para começar um mundo novo, apague o arquivo da sala com o servidor parado. A pasta `data/rooms/` está no `.gitignore`.
 
@@ -102,6 +108,7 @@ Ao abrir o jogo, digite um nome e uma sala. Use o botão **Copiar convite** para
 | `E` | Modo cavar |
 | `R` | Modo aterrar |
 | `P` | Modo plantar |
+| `V` | Entrar ou sair do barco |
 | `Enter` | Conversar |
 | `Esc` | Fechar painel ou cancelar |
 | `H` | Ajuda |
@@ -110,7 +117,7 @@ Ao abrir o jogo, digite um nome e uma sala. Use o botão **Copiar convite** para
 
 - Toque no chão para andar até o ponto, ou no recurso para coletar.
 - Arraste para rolar a câmera e use a pinça para o zoom.
-- Os botões **Fabricar**, **Construir**, **Cavar**, **Plantar**, **Chat** e **?** ficam na tela.
+- Os botões **Fabricar**, **Construir**, **Cavar**, **Plantar**, **Barco**, **Chat** e **?** ficam na tela.
 
 ### Cavar e achar minério
 
@@ -128,6 +135,15 @@ Ao abrir o jogo, digite um nome e uma sala. Use o botão **Copiar convite** para
 - Aperte `P` (ou toque em **Plantar**) e toque em campo, floresta ou morro vazio. Gasta 1 muda e nasce uma árvore.
 - Não dá para plantar em cova: aterre antes.
 - Pedra solta, carvão, cobre e ferro também não voltam depois de extraídos.
+
+### Barco e ilhas
+
+1. Faça uma bancada (8 Madeira e 4 Pedra).
+2. Fabrique um **Barco** na bancada: 10 Madeira e 3 Corda.
+3. Fique numa praia, com água a até 3 tiles, e aperte `V` (ou toque em **Barco**). Você entra no barco.
+4. No mar, ande com `W A S D`, com toque no mapa, ou clique com o botão direito. Coletar, cavar e construir ficam bloqueados enquanto você está no barco.
+5. Ao chegar numa ilha, aperte `V` de novo. Você desce no primeiro chão livre perto do barco.
+6. O barco fica no inventário: não se perde na água. Para voltar, entre de novo perto da margem.
 
 Ferro já aparece no mapa, mas pede picareta de bronze: fica para a próxima fase.
 
@@ -165,6 +181,7 @@ O servidor tem a palavra final: o cliente só pede ações e desenha o estado qu
 
 ## Versões
 
+- **v0.1.2** — mapa infinito que cresce com a exploração, ilhas que só se alcançam de barco e morros muito mais altos.
 - **v0.1.1** — árvores não nascem de novo e dão 3 mudas; pedra e minério não voltam; plantar muda no chão.
 - **v0.1.0** — primeiro release: mundo compartilhado, coleta, fabricação, construções, forno, chat e edição do terreno com veios enterrados.
 

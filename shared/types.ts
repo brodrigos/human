@@ -48,6 +48,8 @@ export interface PlayerInfo {
   dx: number;
   dy: number;
   moving: boolean;
+  /** No barco: só anda na água. */
+  boat: boolean;
   act: ActInfo | null;
 }
 
@@ -78,6 +80,14 @@ export interface ChatMsg {
   ts: number;
 }
 
+/** O mapa cresceu: novas dimensões e novo canto do mundo. */
+export interface WorldMsg {
+  w: number;
+  h: number;
+  ox: number;
+  oy: number;
+}
+
 export interface WelcomeMsg {
   t: 'welcome';
   youId: string;
@@ -85,6 +95,12 @@ export interface WelcomeMsg {
   seed: number;
   w: number;
   h: number;
+  /** Coordenada do mundo do canto (0,0) da grade. */
+  ox: number;
+  oy: number;
+  /** Nascimento em coordenadas do mundo. */
+  spawnX: number;
+  spawnY: number;
   tiles: number[];
   /** Altura do terreno por tile (0..1), usada pelo render 2.5D. */
   heights: number[];
@@ -104,6 +120,8 @@ export interface WelcomeMsg {
 export interface TickMsg {
   t: 'tick';
   players: PlayerInfo[];
+  /** O mapa cresceu: o cliente refaz o chão a partir da semente. */
+  world?: WorldMsg;
   nodes?: NodeInfo[];
   /** Tiles do chão alterados por escavação ou aterro. */
   terrain?: TerrainEdit[];
@@ -139,6 +157,7 @@ export type ClientMsg =
   | { t: 'dig'; x: number; y: number }
   | { t: 'fill'; x: number; y: number }
   | { t: 'plant'; x: number; y: number }
+  | { t: 'boat' }
   | { t: 'stop' }
   | { t: 'craft'; recipe: string }
   | { t: 'build'; kind: string; x: number; y: number }

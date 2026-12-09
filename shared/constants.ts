@@ -7,13 +7,18 @@ export const TICK_MS = 1000 / TICK_HZ;
 export const TILE_W = 64;
 export const TILE_H = 32;
 
+/** Tamanho inicial do mapa. O mundo cresce depois, conforme a exploração. */
 export const MAP_W = 96;
 export const MAP_H = 96;
+/** Quantos tiles o mapa ganha de cada lado quando alguém chega perto da borda. */
+export const GROW_BAND = 28;
+/** Distância da borda que dispara o crescimento do mapa. */
+export const GROW_MARGIN = 24;
 
 /** Altura (0..1) abaixo da qual o tile é água. */
 export const SEA_LEVEL = 0.30;
 /** Quantos pixels de altura cada 0.1 de relevo projeta no eixo Y. */
-export const HEIGHT_PX = 260;
+export const HEIGHT_PX = 330;
 
 /** Quanto o chão desce a cada corte de escavação. */
 export const DIG_STEP = 0.07;

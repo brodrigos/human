@@ -18,7 +18,8 @@ export type ItemShape =
   | 'axe'
   | 'pick'
   | 'hammer'
-  | 'wire';
+  | 'wire'
+  | 'boat';
 
 export interface ItemDef {
   name: string;
@@ -48,6 +49,7 @@ export const ITEMS: Record<string, ItemDef> = {
   stone_pickaxe: { name: 'Picareta de pedra', color: '#8e8b82', shape: 'pick', tool: { kind: 'pickaxe', tier: 1 }, desc: 'Minera carvão e cobre.' },
   copper_hammer: { name: 'Martelo de cobre', color: '#c1743f', shape: 'hammer', desc: 'Abre caminho para a metalurgia de verdade.' },
   copper_wire: { name: 'Fio de cobre', color: '#d08a52', shape: 'wire', desc: 'A base da eletricidade (próxima fase).' },
+  boat: { name: 'Barco', color: '#8a6234', shape: 'boat', desc: 'Atravessa o mar até as ilhas. Aperte V na beira da água.' },
 };
 
 export const TOOL_NAMES: Record<ToolKind, string[]> = {
@@ -126,7 +128,7 @@ export const NODES: Record<string, NodeDef> = {
     duration: 2.2,
     yields: [{ item: 'clay', count: 1 }],
     respawn: 70,
-    desc: 'Barro da margem do rio.',
+    desc: 'Barro da beira da água.',
   },
   coal: {
     name: 'Veio de carvão',
@@ -225,6 +227,14 @@ export const RECIPES: Recipe[] = [
     station: 'workbench',
     requires: ['copper'],
     note: 'Fio esticado — o começo da eletricidade.',
+  },
+  {
+    id: 'boat',
+    out: { item: 'boat', count: 1 },
+    cost: { wood: 10, cord: 3 },
+    station: 'workbench',
+    requires: ['workbench'],
+    note: 'Chega às ilhas que ficam longe da costa.',
   },
 ];
 

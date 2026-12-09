@@ -306,6 +306,29 @@ export function paintItem(g: CanvasRenderingContext2D, id: string): void {
       }
       break;
     }
+    case 'boat': {
+      // Casco visto de cima, com um remo atravessado.
+      g.fillStyle = dark;
+      g.beginPath();
+      g.moveTo(5, 14);
+      g.quadraticCurveTo(16, 31, 27, 14);
+      g.quadraticCurveTo(16, 20, 5, 14);
+      g.closePath();
+      g.fill();
+      g.fillStyle = c;
+      g.beginPath();
+      g.moveTo(7, 14.6);
+      g.quadraticCurveTo(16, 27, 25, 14.6);
+      g.quadraticCurveTo(16, 18.4, 7, 14.6);
+      g.closePath();
+      g.fill();
+      line(g, 8, 21, 27, 10, 2, '#b98f5c');
+      g.fillStyle = light;
+      g.beginPath();
+      g.ellipse(27, 10, 3, 1.6, -0.5, 0, Math.PI * 2);
+      g.fill();
+      break;
+    }
     case 'wire': {
       g.strokeStyle = c;
       g.lineWidth = 3;

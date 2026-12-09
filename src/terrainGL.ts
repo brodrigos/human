@@ -354,6 +354,12 @@ export function coastField(tiles: number[], w: number, h: number): Float32Array 
     }
     out.set(tmp);
   }
+  // A suavizada some com praias de um tile: o valor do centro chega a ficar
+  // positivo (água) em cima de areia. O sinal do próprio tile manda.
+  for (let i = 0; i < n; i++) {
+    if (tiles[i] === TILE_WATER) out[i] = Math.max(out[i], 0.02);
+    else out[i] = Math.min(out[i], -0.02);
+  }
   return out;
 }
 
