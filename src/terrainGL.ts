@@ -275,7 +275,7 @@ void main() {
   // Dug ground and the slope that runs into it turn to bare soil: the grass
   // of the next tile must not show as a green wall inside the hole.
   float dug = texture(uM, clamp(toUv(p), vec2(0.0), vec2(1.0))).r;
-  float soilMix = smoothstep(0.3, 0.9, dug) * 0.85;
+  float soilMix = smoothstep(0.45, 0.95, dug) * 0.55;
   vec3 soil = vec3(0.33, 0.24, 0.14) * (0.6 + lum * 0.9);
   land = mix(land, soil, soilMix);
   // wet sand just above the waterline
@@ -630,7 +630,7 @@ export class TerrainGL {
     // Spread the mask over the next tiles: their corners drop toward the pit,
     // so their whole slope is bare soil, not grass. Linear sampling then
     // softens the outer edge.
-    for (let pass = 0; pass < 2; pass++) {
+    for (let pass = 0; pass < 1; pass++) {
       const next = new Uint8Array(w * h);
       for (let y = 0; y < h; y++) {
         for (let x = 0; x < w; x++) {

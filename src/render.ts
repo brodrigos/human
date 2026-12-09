@@ -1466,9 +1466,30 @@ export class Renderer {
     const fw = HW * z;
     const fh = HH * z;
     // The hole covers the whole tile: the ground of the un-dug tile next to it
-    // is what the soft lip blends into, with no flat strip in between.
+    // is what the edge blends into, with no flat strip in between.
     const [a, b, c, d] = corners;
-    const poly = [a, b, c, d];
+    // A dug hole is not a clean diamond. Only the open sides get a ragged
+    // edge; a side next to another hole keeps the grid edge, so holes join.
+    const jit = (seed: number): number => (hashTile(tx, ty, seed) - 0.5) * 0.24 * fw;
+    const edge = (p: RPoint, q: RPoint, open: boolean, seed: number): RPoint[] => {
+      if (!open) return [p, q];
+      const dx = q.x - p.x;
+      const dy = q.y - p.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len;
+      const ny = dx / len;
+      const pt = (t: number, s: number): RPoint => ({
+        x: p.x + dx * t + nx * jit(s),
+        y: p.y + dy * t + ny * jit(s + 1),
+      });
+      return [p, pt(0.28, seed), pt(0.55, seed + 2), pt(0.8, seed + 4), q];
+    };
+    const nPts = edge(a, b, openN, 300);
+    const ePts = edge(b, c, openE, 320);
+    const sPts = edge(c, d, openS, 340);
+    const wPts = edge(d, a, openW, 360);
+    const loop = [...nPts, ...ePts.slice(1), ...sPts.slice(1), ...wPts.slice(1, -1)];
+    const poly = loop;
 
     const path = (pts: RPoint[]): void => {
       g.beginPath();
@@ -1476,15 +1497,12 @@ export class Renderer {
       for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y);
       g.closePath();
     };
-    const quad = (p: RPoint, q: RPoint, drop: number): void => {
+    const pathLine = (pts: RPoint[]): void => {
       g.beginPath();
-      g.moveTo(p.x, p.y);
-      g.lineTo(q.x, q.y);
-      g.lineTo(q.x, q.y + drop);
-      g.lineTo(p.x, p.y + drop);
-      g.closePath();
+      g.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y);
     };
-    const floor = rock ? '#2b2a27' : '#21170f';
+    const floor = rock ? '#33322d' : '#312417';
 
     // Floor of the whole pit, one flat tone, so neighbouring holes join with
     // no seam in the middle. The same tone as a stroke closes the hairline the
@@ -1493,7 +1511,7 @@ export class Renderer {
     g.fillStyle = floor;
     g.fill();
     g.strokeStyle = floor;
-    g.lineWidth = Math.max(1, 1.1 * z);
+    g.lineWidth = Math.max(0.6, 0.7 * z);
     g.lineJoin = 'round';
     g.stroke();
     g.lineJoin = 'miter';
@@ -1507,18 +1525,20 @@ export class Renderer {
     // can see from the camera. A merged side has no wall.
     if (wall > 0.6) {
       const grad = g.createLinearGradient(0, a.y, 0, a.y + wall);
-      grad.addColorStop(0, rock ? '#73716a' : '#684b2f');
-      grad.addColorStop(0.5, rock ? '#4a4944' : '#3a2919');
+      grad.addColorStop(0, rock ? '#85837a' : '#84643f');
+      grad.addColorStop(0.55, rock ? '#56544e' : '#553b24');
       grad.addColorStop(1, floor);
       g.fillStyle = grad;
-      if (openN) {
-        quad(a, b, wall);
+      const band = (pts: RPoint[]): void => {
+        g.beginPath();
+        g.moveTo(pts[0].x, pts[0].y);
+        for (const p of pts) g.lineTo(p.x, p.y);
+        for (let i = pts.length - 1; i >= 0; i--) g.lineTo(pts[i].x, pts[i].y + wall);
+        g.closePath();
         g.fill();
-      }
-      if (openW) {
-        quad(d, a, wall);
-        g.fill();
-      }
+      };
+      if (openN) band(nPts);
+      if (openW) band(wPts);
       // Soil grain on the walls: layers and loose earth, like the floor.
       const wallTex = (p: RPoint, q: RPoint, seed: number): void => {
         for (let s = 1; s <= 3; s++) {
@@ -1591,38 +1611,143 @@ export class Renderer {
     g.restore();
     g.restore();
 
-    // Soft lip on the open sides: wide, faint rings darken the grass and turn
-    // it into soil, so the ground next to the hole blends into the hole instead
-    // of meeting it on a hard line. A merged side gets nothing.
-    const line = (p: RPoint, q: RPoint): void => {
+    // The edge is the important part: a dug hole must read as turned soil the
+    // lawn runs into, not as a moat with a clean rim. So: a faint contact
+    // shadow, broken soil crumbs, grass that hangs over the lip and a little
+    // earth thrown onto the grass. A merged side gets nothing.
+    const openEdges: RPoint[][] = [];
+    if (openN) openEdges.push(nPts);
+    if (openE) openEdges.push(ePts);
+    if (openS) openEdges.push(sPts);
+    if (openW) openEdges.push(wPts);
+    g.lineCap = 'butt';
+    g.strokeStyle = rock ? 'rgba(28,28,24,0.09)' : 'rgba(34,28,18,0.1)';
+    g.lineWidth = Math.max(1, 3 * z);
+    for (const pts of openEdges) {
+      pathLine(pts);
+      g.stroke();
+    }
+    // Loose soil spilling onto the lawn: short soft tongues, not a band. This
+    // is what makes the ground change slowly from grass to turned earth.
+    g.lineCap = 'round';
+    for (let e = 0; e < openEdges.length; e++) {
+      const pts = openEdges[e];
+      for (let i = 0; i < pts.length - 1; i++) {
+        const p = pts[i];
+        const q = pts[i + 1];
+        for (let k = 0; k < 3; k++) {
+          const r = hashTile(tx, ty, 760 + e * 19 + i * 7 + k);
+          if (r < 0.3) continue;
+          const t = (k + 0.3 + r * 0.4) / 3;
+          const cx = p.x + (q.x - p.x) * t;
+          const cy = p.y + (q.y - p.y) * t;
+          const mx = cx - mid.x;
+          const my = cy - mid.y;
+          const ml = Math.hypot(mx, my) || 1;
+          const d = (3 + r * 6) * z;
+          g.strokeStyle = rock
+            ? `rgba(120,118,108,${(0.16 + r * 0.16).toFixed(3)})`
+            : `rgba(98,72,44,${(0.16 + r * 0.16).toFixed(3)})`;
+          g.lineWidth = (2 + r * 4) * z;
+          g.beginPath();
+          g.moveTo(cx, cy);
+          g.lineTo(cx + (mx / ml) * d, cy + (my / ml) * d);
+          g.stroke();
+        }
+      }
+    }
+    g.lineCap = 'butt';
+    // Soil crumbs on the rim, with gaps, so no clean line is left.
+    for (let e = 0; e < openEdges.length; e++) {
+      const pts = openEdges[e];
+      for (let i = 0; i < pts.length - 1; i++) {
+        for (let k = 0; k < 3; k++) {
+          const r = hashTile(tx, ty, 500 + e * 17 + i * 5 + k);
+          if (r < 0.28) continue;
+          const p = pts[i];
+          const q = pts[i + 1];
+          const t = (k + 0.35 + r * 0.3) / 3;
+          const cx = p.x + (q.x - p.x) * t;
+          const cy = p.y + (q.y - p.y) * t;
+          g.fillStyle = rock ? 'rgba(128,126,116,0.5)' : 'rgba(124,96,60,0.55)';
+          const s = (0.7 + r) * z;
+          g.fillRect(cx - s / 2, cy - s / 2, s, s);
+        }
+      }
+    }
+    // Grass blades lean over the hole; some tufts are pushed out on the lawn.
+    const blade = (cx: number, cy: number, angle: number, len: number, color: string): void => {
+      g.strokeStyle = color;
+      g.lineWidth = Math.max(0.7, 1.1 * z);
       g.beginPath();
-      g.moveTo(p.x, p.y);
-      g.lineTo(q.x, q.y);
+      g.moveTo(cx, cy);
+      g.quadraticCurveTo(
+        cx + Math.cos(angle) * len * 0.5,
+        cy + Math.sin(angle) * len * 0.5 - len * 0.1,
+        cx + Math.cos(angle) * len,
+        cy + Math.sin(angle) * len - len * 0.2,
+      );
       g.stroke();
     };
-    const edges: [RPoint, RPoint][] = [];
-    if (openN) edges.push([a, b]);
-    if (openE) edges.push([b, c]);
-    if (openS) edges.push([c, d]);
-    if (openW) edges.push([d, a]);
-    g.lineCap = 'butt';
-    const rings: [number, string][] = [
-      [8.5, rock ? 'rgba(26,28,24,0.05)' : 'rgba(34,28,18,0.05)'],
-      [5.5, rock ? 'rgba(26,28,24,0.07)' : 'rgba(34,28,18,0.07)'],
-      [4, rock ? 'rgba(58,56,50,0.08)' : 'rgba(56,42,26,0.1)'],
-      [3.2, rock ? 'rgba(58,56,50,0.16)' : 'rgba(60,44,26,0.16)'],
-      [1.8, rock ? 'rgba(128,126,116,0.28)' : 'rgba(142,112,74,0.3)'],
-    ];
-    for (const [width, color] of rings) {
-      g.strokeStyle = color;
-      g.lineWidth = Math.max(0.6, width * z);
-      for (const [p, q] of edges) line(p, q);
+    const tuft = (cx: number, cy: number, ang: number, seed: number): void => {
+      const n = 2 + Math.floor(hashTile(tx, ty, seed + 40) * 3);
+      for (let b = 0; b < n; b++) {
+        const r1 = hashTile(tx, ty, seed + b * 3 + 1);
+        const r2 = hashTile(tx, ty, seed + b * 3 + 2);
+        blade(
+          cx,
+          cy,
+          ang + (r1 - 0.5) * 0.9,
+          (2.5 + r2 * 5) * z,
+          r2 > 0.55 ? 'rgba(128,156,84,0.92)' : 'rgba(99,128,64,0.92)',
+        );
+      }
+    };
+    for (let e = 0; e < openEdges.length; e++) {
+      const pts = openEdges[e];
+      for (let i = 0; i < pts.length - 1; i++) {
+        const p = pts[i];
+        const q = pts[i + 1];
+        const seg = Math.hypot(q.x - p.x, q.y - p.y);
+        const n = Math.max(1, Math.floor(seg / (13 * z)));
+        for (let k = 0; k < n; k++) {
+          const r = hashTile(tx, ty, 600 + e * 23 + i * 7 + k);
+          if (r < 0.3) continue;
+          const t = (k + 0.2 + r * 0.6) / n;
+          const cx = p.x + (q.x - p.x) * t;
+          const cy = p.y + (q.y - p.y) * t;
+          const mx = mid.x - cx;
+          const my = mid.y - cy;
+          const ml = Math.hypot(mx, my) || 1;
+          // Start just outside and lean over the lip, so the blades cross the
+          // rim and hide the line between grass and soil.
+          const sx = cx - (mx / ml) * 1.1 * z;
+          const sy = cy - (my / ml) * 1.1 * z;
+          tuft(sx, sy, Math.atan2(my / ml, mx / ml), 600 + e * 23 + i * 7 + k);
+        }
+      }
     }
-    // The near lip still catches a little light.
-    g.strokeStyle = rock ? 'rgba(206,204,190,0.24)' : 'rgba(214,180,132,0.26)';
-    g.lineWidth = Math.max(0.8, 1.2 * z);
-    if (openS) line(c, d);
-    if (openE) line(b, c);
+    for (let e = 0; e < openEdges.length; e++) {
+      const pts = openEdges[e];
+      for (let i = 0; i < pts.length - 1; i++) {
+        const p = pts[i];
+        const q = pts[i + 1];
+        for (let k = 0; k < 2; k++) {
+          const r = hashTile(tx, ty, 700 + e * 31 + i * 5 + k);
+          if (r < 0.35) continue;
+          const t = (k + 0.3 + r * 0.4) / 2;
+          const cx = p.x + (q.x - p.x) * t;
+          const cy = p.y + (q.y - p.y) * t;
+          const mx = cx - mid.x;
+          const my = cy - mid.y;
+          const ml = Math.hypot(mx, my) || 1;
+          const dd = (5 + r * 8) * z;
+          const s = (0.8 + r * 0.8) * z;
+          g.fillStyle = rock ? 'rgba(130,128,118,0.42)' : 'rgba(106,80,50,0.48)';
+          g.fillRect(cx + (mx / ml) * dd - s / 2, cy + (my / ml) * dd - s / 2, s, s);
+        }
+      }
+    }
     g.lineCap = 'butt';
   }
 

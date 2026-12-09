@@ -2,7 +2,7 @@
 
 Co-op top-down sandbox: one shared map, a few friends, and almost nothing in your hands. The server owns the world; everyone plays in the same persistent room, gathers resources, crafts tools, builds a base, and digs the ground looking for ore.
 
-Work in progress (v0.1.9). The first phase goes up to copper.
+Work in progress (v0.1.10). The first phase goes up to copper.
 
 ![player digging near coal seams](docs/captura.png)
 
@@ -184,6 +184,7 @@ The server has the last word: the client only asks for actions and draws the sta
 
 ## Versions
 
+- **v0.1.10** — a dug hole now reads as an excavation: a ragged edge, loose soil that spills onto the grass and grass tufts over the lip, instead of a clean moat.
 - **v0.1.9** — the descent walls of a hole are bare earth: soil layers and loose specks on the wall, the ground around the pit turns to soil, and no grass shows on the way down.
 - **v0.1.8** — the lip of a hole is soft: a wide, faint shadow and a soil edge blend the grass of the next tile into the pit, and the hole covers its whole tile.
 - **v0.1.7** — holes dug side by side join into one pit: the walls and the lit lips are drawn only on the open sides, so no rim crosses the inside of a group of holes.
