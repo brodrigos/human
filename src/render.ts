@@ -1430,18 +1430,29 @@ export class Renderer {
 
   /**
    * Pit: the ground sinks, so the hole is drawn from the rim the mesh already
-   * has. The walls and the floor fill that drop with soil (or rock), which
-   * stops the smooth green slope of the sunk tile from showing through.
+   * has. The floor and the soil walls fill that drop, which stops the smooth
+   * green slope of the sunk tile from showing through.
+   *
+   * A side next to another dug tile has no lip: the floor and the rim go on
+   * into that tile, so a group of holes becomes one pit with one outer edge.
    */
   private drawPit(tx: number, ty: number, cut: number): void {
     const g = this.g;
     const z = this.camera.zoom;
-    const rock = this.state.tiles[ty * this.state.w + tx] === TILE_ROCK;
-    const deep = Math.min(1, Math.max(0, (cut - 3) / 6));
+    const w = this.state.w;
+    const h = this.state.h;
+    const rock = this.state.tiles[ty * w + tx] === TILE_ROCK;
+    const dug = (x: number, y: number): boolean =>
+      x >= 0 && y >= 0 && x < w && y < h && (this.state.cuts[y * w + x] ?? 0) > 0;
+    // Open sides face plain ground; merged sides face another hole.
+    const openN = !dug(tx, ty - 1);
+    const openE = !dug(tx + 1, ty);
+    const openS = !dug(tx, ty + 1);
+    const openW = !dug(tx - 1, ty);
 
-    // The rim sits on the ground the mesh draws: every corner moves 86% of the
-    // way from the dug center to its real corner, height included. The rest of
-    // the tile stays green, so the pit is a hole in the grass, not a brown tile.
+    // The rim sits on the ground the mesh draws: the four corners take the
+    // height of the tiles around them. One height for the whole lip keeps the
+    // diamond shape of the grid even on a slope.
     const corners = [
       this.cornerScreen(tx, ty), // top
       this.cornerScreen(tx + 1, ty), // right
@@ -1449,27 +1460,20 @@ export class Renderer {
       this.cornerScreen(tx, ty + 1), // left
     ];
     const mid = this.tileScreen(tx, ty);
-    // One height for the whole lip: the hole keeps the diamond shape of the
-    // grid even on a slope, so it reads as a hole and not as a tilted patch.
     const lipY = (corners[0].y + corners[1].y + corners[2].y + corners[3].y) / 4;
     const wall = Math.max(0, mid.y - lipY);
-    const rimScale = 0.86;
-    const hw = HW * z * rimScale;
-    const hh = HH * z * rimScale;
     const ry = lipY + wall * 0.1;
-    const a = { x: mid.x, y: ry - hh };
-    const b = { x: mid.x + hw, y: ry };
-    const c = { x: mid.x, y: ry + hh };
-    const d = { x: mid.x - hw, y: ry };
-    // Floor: the same diamond, sunk to the dug level. The near edge is hidden
-    // by the lip, which is what makes the far wall look vertical.
-    const floor = 0.94 - deep * 0.04;
-    const fw = hw * floor;
-    const fh = hh * floor;
-    const fa = { x: mid.x, y: mid.y - fh };
-    const fb = { x: mid.x + fw, y: mid.y };
-    const fc = { x: mid.x, y: mid.y + fh };
-    const fd = { x: mid.x - fw, y: mid.y };
+    const fw = HW * z;
+    const fh = HH * z;
+    const rim = 0.86;
+    // A corner keeps the inset lip only when both sides are open. Next to
+    // another hole it goes to the real corner, which both tiles share, so the
+    // two fills meet on the exact same line.
+    const a = openN && openW ? { x: mid.x, y: ry - fh * rim } : corners[0];
+    const b = openN && openE ? { x: mid.x + fw * rim, y: ry } : corners[1];
+    const c = openS && openE ? { x: mid.x, y: ry + fh * rim } : corners[2];
+    const d = openS && openW ? { x: mid.x - fw * rim, y: ry } : corners[3];
+    const poly = [a, b, c, d];
 
     const path = (pts: RPoint[]): void => {
       g.beginPath();
@@ -1477,72 +1481,103 @@ export class Renderer {
       for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y);
       g.closePath();
     };
+    const quad = (p: RPoint, q: RPoint, drop: number): void => {
+      g.beginPath();
+      g.moveTo(p.x, p.y);
+      g.lineTo(q.x, q.y);
+      g.lineTo(q.x, q.y + drop);
+      g.lineTo(p.x, p.y + drop);
+      g.closePath();
+    };
+    const floor = rock ? '#2b2a27' : '#21170f';
 
-    // Inside the rim: wall at the top, floor at the dug level.
-    g.save();
-    path([a, b, c, d]);
-    g.clip();
-    const grad = g.createLinearGradient(0, a.y, 0, fc.y);
-    grad.addColorStop(0, rock ? '#5c5a54' : '#4a3420');
-    grad.addColorStop(0.3, rock ? '#3c3b37' : '#2e2114');
-    grad.addColorStop(1, rock ? '#232320' : '#171008');
-    g.fillStyle = grad;
-    path([a, b, c, d]);
+    // Floor of the whole pit, one flat tone, so neighbouring holes join with
+    // no seam in the middle. The same tone as a stroke closes the hairline the
+    // antialiasing leaves between two fills.
+    path(poly);
+    g.fillStyle = floor;
     g.fill();
-
-    g.fillStyle = rock ? '#2e2d2a' : '#1e150d';
-    path([fa, fb, fc, fd]);
-    g.fill();
-    g.strokeStyle = rock ? 'rgba(30,30,28,0.55)' : 'rgba(30,20,11,0.55)';
+    g.strokeStyle = floor;
     g.lineWidth = Math.max(1, 1.1 * z);
+    g.lineJoin = 'round';
     g.stroke();
+    g.lineJoin = 'miter';
+
+    // Walls and debris stay inside the shape of the pit.
+    g.save();
+    path(poly);
+    g.clip();
+
+    // Walls: only on open sides, and only the far half, which is the part you
+    // can see from the camera. A merged side has no wall.
+    if (wall > 0.6) {
+      const grad = g.createLinearGradient(0, a.y, 0, a.y + wall);
+      grad.addColorStop(0, rock ? '#73716a' : '#684b2f');
+      grad.addColorStop(0.5, rock ? '#4a4944' : '#3a2919');
+      grad.addColorStop(1, floor);
+      g.fillStyle = grad;
+      if (openN) {
+        quad(a, b, wall);
+        g.fill();
+      }
+      if (openW) {
+        quad(d, a, wall);
+        g.fill();
+      }
+      // Mine levels: a lit ledge every three cuts, on the far wall only.
+      const steps = Math.min(3, Math.floor((cut - 1) / 3));
+      if (steps > 0) {
+        g.strokeStyle = rock ? 'rgba(190,188,176,0.26)' : 'rgba(198,160,112,0.28)';
+        g.lineWidth = Math.max(1, 1.2 * z);
+        for (let s = 1; s <= steps; s++) {
+          const dy = (wall * s) / (steps + 1);
+          if (openN) {
+            g.beginPath();
+            g.moveTo(a.x, a.y + dy);
+            g.lineTo(b.x, b.y + dy);
+            g.stroke();
+          }
+          if (openW) {
+            g.beginPath();
+            g.moveTo(d.x, d.y + dy);
+            g.lineTo(a.x, a.y + dy);
+            g.stroke();
+          }
+        }
+      }
+    }
 
     // Loose earth on the floor, so it has a texture and is not a flat tone.
     g.save();
-    path([fa, fb, fc, fd]);
+    path(poly);
     g.clip();
-    g.fillStyle = rock ? 'rgba(170,168,156,0.32)' : 'rgba(152,118,80,0.38)';
-    for (let s = 0; s < 5; s++) {
-      const ang = hashTile(tx, ty, 80 + s) * Math.PI * 2;
-      const rad = Math.sqrt(hashTile(tx, ty, 90 + s)) * 0.55;
-      const px = mid.x + Math.cos(ang) * rad * fw;
-      const py = mid.y + Math.sin(ang) * rad * fh;
+    g.fillStyle = rock ? 'rgba(170,168,156,0.30)' : 'rgba(152,118,80,0.34)';
+    for (let s = 0; s < 6; s++) {
+      const px = mid.x + (hashTile(tx, ty, 80 + s) - 0.5) * fw * 1.5;
+      const py = mid.y + (hashTile(tx, ty, 90 + s) - 0.5) * fh * 1.6;
       g.fillRect(px - 0.7, py - 0.7, 1.4, 1.4);
     }
     g.restore();
-
-    // Mine levels: a lit ledge every three cuts, on the far wall only.
-    const steps = Math.min(3, Math.floor((cut - 1) / 3));
-    if (steps > 0) {
-      g.strokeStyle = rock ? 'rgba(190,188,176,0.28)' : 'rgba(198,160,112,0.30)';
-      g.lineWidth = Math.max(1, 1.2 * z);
-      for (let s = 1; s <= steps; s++) {
-        const t = s / (steps + 1);
-        const at = (r: RPoint, f: RPoint): RPoint => ({ x: r.x + (f.x - r.x) * t, y: r.y + (f.y - r.y) * t });
-        const l = at(d, fd);
-        const top = at(a, fa);
-        const r = at(b, fb);
-        g.beginPath();
-        g.moveTo(l.x, l.y);
-        g.lineTo(top.x, top.y);
-        g.lineTo(r.x, r.y);
-        g.stroke();
-      }
-    }
     g.restore();
 
-    // Rim: a dark contact line, then the cut soil, then the lit near lip.
+    // Rim lines only on open sides, so no line crosses the inside of a group.
+    const line = (p: RPoint, q: RPoint): void => {
+      g.beginPath();
+      g.moveTo(p.x, p.y);
+      g.lineTo(q.x, q.y);
+      g.stroke();
+    };
     g.strokeStyle = rock ? 'rgba(18,18,16,0.7)' : 'rgba(20,13,7,0.7)';
     g.lineWidth = Math.max(1, 2 * z);
-    path([a, b, c, d]);
-    g.stroke();
+    if (openN) line(a, b);
+    if (openE) line(b, c);
+    if (openS) line(c, d);
+    if (openW) line(d, a);
+    // The near lip catches the light; a merged side has no lip.
     g.strokeStyle = rock ? 'rgba(206,204,190,0.5)' : 'rgba(210,172,120,0.55)';
     g.lineWidth = Math.max(1, 1.6 * z);
-    g.beginPath();
-    g.moveTo(d.x, d.y);
-    g.lineTo(c.x, c.y);
-    g.lineTo(b.x, b.y);
-    g.stroke();
+    if (openS) line(c, d);
+    if (openE) line(b, c);
   }
 
   /**
