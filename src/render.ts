@@ -1359,7 +1359,9 @@ export class Renderer {
     const rock = this.state.tiles[ty * this.state.w + tx] === TILE_ROCK;
     const hw = HW * z;
     const hh = HH * z;
-    const k = cut / 3;
+    // Forma fecha nos 3 primeiros cortes; do quarto em diante só escurece.
+    const k = Math.min(1, cut / 3);
+    const deep = Math.min(1, Math.max(0, (cut - 3) / 6));
     // Parede interna: a metade de cima fica na sombra.
     g.beginPath();
     g.moveTo(p.x, p.y - hh * 0.02);
@@ -1367,16 +1369,38 @@ export class Renderer {
     g.lineTo(p.x, p.y + hh * 0.96);
     g.lineTo(p.x - hw * 0.84, p.y + hh * 0.1);
     g.closePath();
-    g.fillStyle = rock ? `rgba(52,52,46,${0.32 + k * 0.25})` : `rgba(58,40,24,${0.3 + k * 0.28})`;
+    g.fillStyle = rock
+      ? `rgba(52,52,46,${Math.min(0.95, 0.32 + k * 0.25 + deep * 0.15)})`
+      : `rgba(58,40,24,${Math.min(0.95, 0.3 + k * 0.28 + deep * 0.15)})`;
     g.fill();
+    // Degraus: cada 3 cortes ganha um anel de parede, então o poço fundo
+    // parece uma mina escavada em níveis, e não um losango preto.
+    const steps = Math.min(3, Math.floor((cut - 1) / 3));
+    for (let s = 0; s < steps; s++) {
+      const t = (s + 1) / (steps + 1);
+      const ww = hw * (0.72 - t * 0.32);
+      const wh = hh * (0.7 - t * 0.3);
+      g.beginPath();
+      g.moveTo(p.x, p.y - wh);
+      g.lineTo(p.x + ww, p.y + hh * 0.08);
+      g.lineTo(p.x, p.y + wh * 1.1);
+      g.lineTo(p.x - ww, p.y + hh * 0.08);
+      g.closePath();
+      g.strokeStyle = rock
+        ? `rgba(166,162,148,${0.18 + s * 0.1})`
+        : `rgba(128,92,56,${0.2 + s * 0.1})`;
+      g.lineWidth = Math.max(1, 1.3 * z);
+      g.stroke();
+    }
     // Fundo: mais fundo, mais escuro e menor.
     g.beginPath();
-    g.moveTo(p.x, p.y - hh * (0.16 + k * 0.2));
-    g.lineTo(p.x + hw * (0.34 + k * 0.18), p.y + hh * 0.08);
-    g.lineTo(p.x, p.y + hh * (0.26 + k * 0.22));
-    g.lineTo(p.x - hw * (0.34 + k * 0.18), p.y + hh * 0.08);
+    const bottom = Math.max(0.16, 0.34 + k * 0.18 - deep * 0.08);
+    g.moveTo(p.x, p.y - hh * (0.16 + k * 0.2 + deep * 0.1));
+    g.lineTo(p.x + hw * bottom, p.y + hh * 0.08);
+    g.lineTo(p.x, p.y + hh * (0.26 + k * 0.22 + deep * 0.08));
+    g.lineTo(p.x - hw * bottom, p.y + hh * 0.08);
     g.closePath();
-    g.fillStyle = rock ? 'rgba(24,24,22,0.85)' : 'rgba(30,21,13,0.82)';
+    g.fillStyle = rock ? 'rgba(20,20,18,0.92)' : 'rgba(24,16,10,0.92)';
     g.fill();
     // Borda de cima recebendo luz: vende a profundidade.
     g.strokeStyle = rock ? 'rgba(176,172,156,0.4)' : 'rgba(202,168,118,0.4)';

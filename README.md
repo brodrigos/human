@@ -14,8 +14,8 @@ Projeto em desenvolvimento (v0.1.0). A meta da primeira fase vai até o cobre.
 - Fabricação em cadeia: corda, machadinha, picareta, tábua, tijolo, carvão vegetal, barra de cobre, fio e martelo.
 - Construções: fogueira, bancada, piso, parede, baú compartilhado e forno que funde cobre.
 - Eras e descobertas: Mãos → Pedra → Fogo → Cerâmica → Cobre.
-- **Edição do terreno**: cava-se o chão tile a tile (até 3 cortes) e aterra-se com a terra que sai da cova.
-- **Minérios enterrados**: veios escondidos de carvão e cobre em duas profundidades. Um sinal de prospecção avisa quando há veio por perto.
+- **Edição do terreno**: cava-se o chão tile a tile (até 10 cortes) e aterra-se com a terra que sai da cova.
+- **Minérios enterrados**: veios escondidos de carvão e cobre até 7 cortes de profundidade. Quanto mais fundo, maior o veio. Um sinal de prospecção avisa quando há veio por perto.
 - Controle por teclado e mouse no desktop; no iPhone, toque, pinça para zoom e botões na tela.
 
 ## Requisitos
@@ -117,7 +117,8 @@ Ao abrir o jogo, digite um nome e uma sala. Use o botão **Copiar convite** para
 3. Ao cavar o primeiro nível, pode aparecer o aviso "Sinal de ... por perto". Cave os tiles ao redor para achar o veio.
 4. Quando o corte atinge a profundidade do veio, o tile vira rocha e rende o minério: carvão ou cobre.
 5. **Aterrar** (ou `R`) devolve um corte e gasta 1 Terra. A cova rasa volta ao nível original.
-6. Cada tile aceita no máximo 3 cortes. O chão perto da água não desce mais, para a água não entrar.
+6. Cada tile aceita até 10 cortes. O chão perto da água não desce mais, para a água não entrar: os poços fundos ficam no alto do morro.
+7. Veio fundo rende mais: veio de profundidade 3 ou mais dá 2 minérios por tile; de profundidade 6 ou mais dá 3. Cortes vizinhos e fundos formam uma trincheira para atravessar o morro.
 
 Ferro já aparece no mapa, mas pede picareta de bronze: fica para a próxima fase.
 

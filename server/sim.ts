@@ -16,7 +16,7 @@ import {
 import {
   BUILD_RANGE,
   DIG_RANGE,
-  DIG_STEP,
+  digHeight,
   INTERACT_RANGE,
   MAX_CUT,
   PLAYER_COLORS,
@@ -259,7 +259,7 @@ export class Room {
         const cut = Math.max(0, Math.min(MAX_CUT, Math.floor(c)));
         if (!cut) continue;
         this.cuts[i] = cut;
-        this.world.heights[i] = this.baseHeights[i] - cut * DIG_STEP;
+        this.world.heights[i] = digHeight(this.baseHeights[i], cut);
       }
       for (const i of saved.veins ?? []) {
         const v = this.buried.get(i);
@@ -684,7 +684,7 @@ export class Room {
       return 'Junte 12 pedras e 5 argilas (margem do rio) e construa um forno (B).';
     }
     if (!this.tech.has('copper')) {
-      return 'Minere cobre nas rochas verdes. Cave morro com picareta: veios escondidos também contam.';
+      return 'Minere cobre nas rochas verdes. Cave fundo no morro: os veios maiores ficam embaixo.';
     }
     return 'Cobre dominado. Faça fios e o martelo — ferro e eletricidade são a próxima fase.';
   }
@@ -865,7 +865,7 @@ export class Room {
         this.toast(p, 'A cova já está funda. Aterre para cavar de novo.', 'bad');
         return;
       }
-      if (this.baseHeights[i] - (cut + 1) * DIG_STEP < SEA_LEVEL + 0.02) {
+      if (digHeight(this.baseHeights[i], cut + 1) < SEA_LEVEL + 0.02) {
         this.toast(p, 'Aqui não cavo mais fundo: a água entraria.', 'bad');
         return;
       }
@@ -919,7 +919,7 @@ export class Room {
     const vein = this.buried.get(i);
     const hitVein = !!vein && !vein.taken && cut + 1 === vein.depth;
     this.cuts[i] = cut + 1;
-    this.world.heights[i] = this.baseHeights[i] - (cut + 1) * DIG_STEP;
+    this.world.heights[i] = digHeight(this.baseHeights[i], cut + 1);
     if (tile === TILE_ROCK) this.addItem(p, 'stone', 1);
     else this.addItem(p, 'soil', 1);
     if (hitVein && vein) {
@@ -927,8 +927,13 @@ export class Room {
       this.world.tiles[i] = TILE_ROCK;
       const def = NODES[vein.type];
       const drop = def?.yields[0];
-      if (drop) this.addItem(p, drop.item, drop.count);
-      this.toast(p, `Veio encontrado: +${drop?.count ?? 1} ${itemName(drop?.item ?? vein.type)}!`, 'good');
+      // Veio fundo é maior: rende 2 a 3 vezes mais que um veio de superfície.
+      const bonus = vein.depth >= 6 ? 3 : vein.depth >= 3 ? 2 : 1;
+      if (drop) {
+        const count = drop.count * bonus;
+        this.addItem(p, drop.item, count);
+        this.toast(p, `Veio encontrado: +${count} ${itemName(drop.item)}!`, 'good');
+      }
       this.systemChat(`${p.name} achou ${def?.name ?? vein.type} ao cavar.`);
     } else if (tile === TILE_ROCK) {
       this.toast(p, '+1 Pedra', 'good');
@@ -939,15 +944,18 @@ export class Room {
     // Sem isso o jogador cava no escuro e nunca descobre onde procurar.
     if (!hitVein && cut === 0) {
       const near = this.nearbyVein(x, y);
-      if (near) this.toast(p, `Sinal de ${NODES[near]?.name ?? near} por perto. Cave ao redor.`, 'info');
+      if (near) {
+        const where = near.depth > 3 ? 'no fundo' : 'por perto';
+        this.toast(p, `Sinal de ${NODES[near.type]?.name ?? near.type} ${where}. Cave ao redor.`, 'info');
+      }
     }
     this.dirtyTerrain.add(i);
     this.refreshWalk(x, y);
   }
 
-  /** Tipo do veio escondido mais próximo (até 2 tiles), se ainda existir. */
-  private nearbyVein(x: number, y: number): string | null {
-    let best: string | null = null;
+  /** Veio escondido mais próximo (até 2 tiles) e a profundidade dele. */
+  private nearbyVein(x: number, y: number): { type: string; depth: number } | null {
+    let best: { type: string; depth: number } | null = null;
     let bestD = 99;
     for (const [i, v] of this.buried) {
       if (v.taken) continue;
@@ -957,7 +965,7 @@ export class Room {
       if (d === 0 || d > 2) continue;
       if (d < bestD) {
         bestD = d;
-        best = v.type;
+        best = { type: v.type, depth: v.depth };
       }
     }
     return best;
@@ -969,7 +977,7 @@ export class Room {
     const cut = this.cuts[i];
     if (cut <= 0) return;
     this.cuts[i] = cut - 1;
-    this.world.heights[i] = this.baseHeights[i] - (cut - 1) * DIG_STEP;
+    this.world.heights[i] = digHeight(this.baseHeights[i], cut - 1);
     if (cut - 1 === 0) this.world.tiles[i] = this.baseTiles[i];
     this.dirtyTerrain.add(i);
     this.refreshWalk(x, y);

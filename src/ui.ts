@@ -492,7 +492,7 @@ export class UI {
       h(
         'div',
         'row-note',
-        'Cavar baixa o chão e pode revelar veios escondidos. Aterrar devolve um corte e gasta terra.',
+        'Cavar baixa o chão e revela veios escondidos. Cave fundo no morro: os veios maiores ficam embaixo. Aterrar devolve um corte e gasta terra.',
       ),
     );
     const terrain = h('div', 'btn-grid');

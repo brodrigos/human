@@ -4,7 +4,7 @@
  *  O relevo é a espinha dorsal do visual: morros, vales e rios saem de um campo
  *  de altura contínuo (`heights`, 0..1). O cliente usa esse mesmo campo para
  *  levantar o terreno em 2.5D, então o mapa precisa ser idêntico para todos. */
-import { MAP_H, MAP_W, SEA_LEVEL } from './constants.ts';
+import { MAP_H, MAP_W, MAX_CUT, SEA_LEVEL, digHeight } from './constants.ts';
 import {
   TILE_FOREST,
   TILE_GRASS,
@@ -582,14 +582,36 @@ export function generateWorld(seed: number): World {
   // não serve só para os veios de fora: o jogador escolhe onde abrir buraco.
   const buried: { x: number; y: number; type: string; depth: number }[] = [];
   const under = new Set<number>();
+  /** Quantos cortes cabem no tile sem que a água entre. */
+  const maxCutsAt = (x: number, y: number): number => {
+    const base = heights[y * w + x];
+    let c = 0;
+    while (c < MAX_CUT && digHeight(base, c + 1) >= SEA_LEVEL + 0.02) c++;
+    return c;
+  };
   const addVein = (type: string, x: number, y: number, depth: number): void => {
     if (x < 1 || y < 1 || x >= w - 1 || y >= h - 1) return;
     const i = key(x, y);
     if (under.has(i) || occupied.has(i)) return;
     if (at(x, y) === TILE_WATER) return;
     if (dist(x, y) < 4) return;
+    // Veio fundo só nasce onde dá para chegar nele.
+    if (depth < 1 || depth > maxCutsAt(x, y)) return;
     under.add(i);
     buried.push({ type, x, y, depth });
+  };
+  /** Veio maior: o tile sorteado e até 3 vizinhos na mesma profundidade. */
+  const veinCluster = (type: string, x: number, y: number, depth: number): void => {
+    addVein(type, x, y, depth);
+    const want = 1 + Math.floor(rand() * 3);
+    let extra = 0;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1]]) {
+      if (extra >= want) break;
+      if (rand() > 0.7) continue;
+      const before = buried.length;
+      addVein(type, x + dx, y + dy, depth);
+      if (buried.length > before) extra++;
+    }
   };
   const hard = (x: number, y: number): boolean => {
     const t = at(x, y);
@@ -622,6 +644,8 @@ export function generateWorld(seed: number): World {
   veinSpot('coal', 6, 11, 2, hard);
   veinSpot('copper', 8, 14, 1, hard);
   veinSpot('copper', 9, 16, 2, hard);
+  // Um veio fundo perto do início: mostra que vale cavar além dos 3 cortes.
+  veinSpot('copper', 10, 18, 4, (x, y) => hard(x, y) && maxCutsAt(x, y) >= 4);
   // O resto é prospecção: veios escondidos sob morro e rocha, sem marca na
   // superfície. Quem cava encontra.
   for (let y = 1; y < h - 1; y++) {
@@ -631,16 +655,20 @@ export function generateWorld(seed: number): World {
       if (dist(x, y) < 6) continue;
       const t = tiles[i];
       if (t !== TILE_ROCK && t !== TILE_HILL) continue;
+      const max = maxCutsAt(x, y);
+      if (max < 2) continue;
       const roll = rand();
+      // Raso: veios pequenos. Fundo: veios maiores, que pagam mais por tile.
       if (t === TILE_ROCK) {
-        if (roll < 0.06) addVein('coal', x, y, 1);
-        else if (roll < 0.1) addVein('copper', x, y, 1);
-        else if (roll < 0.14) addVein('copper', x, y, 2);
-        else if (roll < 0.15) addVein('iron', x, y, 2);
+        if (roll < 0.05) veinCluster('coal', x, y, Math.min(2, max));
+        else if (roll < 0.09) veinCluster('copper', x, y, Math.min(3, max));
+        else if (roll < 0.13 && max >= 4) veinCluster('copper', x, y, Math.min(max, 4 + Math.floor(rand() * 3)));
+        else if (roll < 0.145 && max >= 6) addVein('iron', x, y, Math.min(max, 6 + Math.floor(rand() * 2)));
       } else {
-        if (roll < 0.04) addVein('coal', x, y, 1);
-        else if (roll < 0.06) addVein('copper', x, y, 2);
-        else if (roll < 0.065) addVein('iron', x, y, 2);
+        if (roll < 0.035) veinCluster('coal', x, y, Math.min(2, max));
+        else if (roll < 0.06) veinCluster('copper', x, y, Math.min(max, 2 + Math.floor(rand() * 2)));
+        else if (roll < 0.07 && max >= 5) veinCluster('copper', x, y, Math.min(max, 5 + Math.floor(rand() * 3)));
+        else if (roll < 0.075 && max >= 6) addVein('iron', x, y, Math.min(max, 6 + Math.floor(rand() * 2)));
       }
     }
   }

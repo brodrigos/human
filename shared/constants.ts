@@ -15,6 +15,24 @@ export const SEA_LEVEL = 0.30;
 /** Quantos pixels de altura cada 0.1 de relevo projeta no eixo Y. */
 export const HEIGHT_PX = 260;
 
+/** Quanto o chão desce a cada corte de escavação. */
+export const DIG_STEP = 0.07;
+/** Quanto desce cada corte depois do terceiro: o poço fundo não afunda o mapa. */
+export const DIG_STEP_DEEP = 0.045;
+/** Cortes máximos no mesmo tile. */
+export const MAX_CUT = 10;
+
+/** Quanto o chão desce com `cuts` cortes (0 = chão original). */
+export function digDepth(cuts: number): number {
+  const c = Math.max(0, Math.min(MAX_CUT, Math.floor(cuts)));
+  return Math.min(c, 3) * DIG_STEP + Math.max(0, c - 3) * DIG_STEP_DEEP;
+}
+
+/** Altura do chão depois de `cuts` cortes. */
+export function digHeight(base: number, cuts: number): number {
+  return base - digDepth(cuts);
+}
+
 /** Velocidade do personagem em tiles por segundo. */
 export const PLAYER_SPEED = 3.6;
 /** Distância (em tiles) para começar a coletar. */
@@ -26,10 +44,6 @@ export const BUILD_RANGE = 5;
 
 /** Distância (em tiles) para escavar ou aterrar o chão. */
 export const DIG_RANGE = 2.4;
-/** Quanto o chão desce a cada corte de escavação. */
-export const DIG_STEP = 0.07;
-/** Cortes máximos no mesmo tile: mais fundo que isso, a água entra. */
-export const MAX_CUT = 3;
 
 export const INVENTORY_FULL_NOTE = 'Espaço cheio';
 
