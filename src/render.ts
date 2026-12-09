@@ -1470,7 +1470,7 @@ export class Renderer {
     const [a, b, c, d] = corners;
     // A dug hole is not a clean diamond. Only the open sides get a ragged
     // edge; a side next to another hole keeps the grid edge, so holes join.
-    const jit = (seed: number): number => (hashTile(tx, ty, seed) - 0.5) * 0.24 * fw;
+    const jit = (seed: number): number => (hashTile(tx, ty, seed) - 0.5) * 0.28 * fw;
     const edge = (p: RPoint, q: RPoint, open: boolean, seed: number): RPoint[] => {
       if (!open) return [p, q];
       const dx = q.x - p.x;
@@ -1482,7 +1482,16 @@ export class Renderer {
         x: p.x + dx * t + nx * jit(s),
         y: p.y + dy * t + ny * jit(s + 1),
       });
-      return [p, pt(0.28, seed), pt(0.55, seed + 2), pt(0.8, seed + 4), q];
+      return [
+        p,
+        pt(0.14, seed),
+        pt(0.3, seed + 2),
+        pt(0.45, seed + 4),
+        pt(0.6, seed + 6),
+        pt(0.75, seed + 8),
+        pt(0.9, seed + 10),
+        q,
+      ];
     };
     const nPts = edge(a, b, openN, 300);
     const ePts = edge(b, c, openE, 320);
@@ -1497,7 +1506,7 @@ export class Renderer {
       for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y);
       g.closePath();
     };
-    const floor = rock ? '#3d3b36' : '#3a2b1b';
+    const floor = rock ? '#4c4a44' : '#4d3a24';
     // Draw the wall lower than the mesh drops, so the hole reads as a shallow
     // scrape in the lawn, not as a dark well.
     const wallH = Math.min(wall * 0.6, fh * 1.5);
@@ -1505,9 +1514,15 @@ export class Renderer {
     // Floor of the whole pit, one flat tone, so neighbouring holes join with
     // no seam in the middle. The same tone as a stroke closes the hairline the
     // antialiasing leaves between two fills.
+    // A soft soil shadow first, so the ground changes from grass to earth
+    // gradually and no hard line follows the tile border.
     path(poly);
+    g.shadowColor = rock ? 'rgba(96,94,86,0.5)' : 'rgba(96,74,46,0.5)';
+    g.shadowBlur = 3 * z;
     g.fillStyle = floor;
     g.fill();
+    g.shadowColor = 'rgba(0,0,0,0)';
+    g.shadowBlur = 0;
     g.strokeStyle = floor;
     g.lineWidth = Math.max(0.5, 0.5 * z);
     g.lineJoin = 'round';
@@ -1523,8 +1538,8 @@ export class Renderer {
     // can see from the camera. A merged side has no wall.
     if (wallH > 0.6) {
       const grad = g.createLinearGradient(0, a.y, 0, a.y + wallH);
-      grad.addColorStop(0, rock ? '#95938a' : '#93714a');
-      grad.addColorStop(0.55, rock ? '#66645d' : '#6a4c30');
+      grad.addColorStop(0, rock ? '#a8a69c' : '#ad8d66');
+      grad.addColorStop(0.55, rock ? '#7a786f' : '#836040');
       grad.addColorStop(1, floor);
       g.fillStyle = grad;
       const band = (pts: RPoint[]): void => {
@@ -1600,7 +1615,7 @@ export class Renderer {
     g.save();
     path(poly);
     g.clip();
-    g.fillStyle = rock ? 'rgba(170,168,156,0.30)' : 'rgba(152,118,80,0.34)';
+    g.fillStyle = rock ? 'rgba(190,188,176,0.30)' : 'rgba(180,146,104,0.36)';
     for (let s = 0; s < 6; s++) {
       const px = mid.x + (hashTile(tx, ty, 80 + s) - 0.5) * fw * 1.5;
       const py = mid.y + (hashTile(tx, ty, 90 + s) - 0.5) * fh * 1.6;
@@ -1636,15 +1651,16 @@ export class Renderer {
           const mx = cx - mid.x;
           const my = cy - mid.y;
           const ml = Math.hypot(mx, my) || 1;
-          const d = (2 + r * 7) * z;
+          const d = (r * 7 - 1) * z;
           // A few soft clumps of loose earth on the lawn, not a band.
+          // Some straddle the rim, so the border does not stay a clean line.
           for (let b = 0; b < 3; b++) {
             const r2 = hashTile(tx, ty, 790 + e * 13 + i * 3 + k * 3 + b);
             const off = (b - 1) * (1.4 + r2 * 2) * z;
             const rad = (1.6 + r2 * 2.4) * z;
             g.fillStyle = rock
-              ? `rgba(132,130,120,${(0.14 + r2 * 0.1).toFixed(3)})`
-              : `rgba(118,90,56,${(0.14 + r2 * 0.1).toFixed(3)})`;
+              ? `rgba(150,148,138,${(0.16 + r2 * 0.12).toFixed(3)})`
+              : `rgba(136,104,66,${(0.18 + r2 * 0.12).toFixed(3)})`;
             g.beginPath();
             g.ellipse(
               cx + (mx / ml) * d - (my / ml) * off,
