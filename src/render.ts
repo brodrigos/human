@@ -1462,17 +1462,11 @@ export class Renderer {
     const mid = this.tileScreen(tx, ty);
     const lipY = (corners[0].y + corners[1].y + corners[2].y + corners[3].y) / 4;
     const wall = Math.max(0, mid.y - lipY);
-    const ry = lipY + wall * 0.1;
     const fw = HW * z;
     const fh = HH * z;
-    const rim = 0.86;
-    // A corner keeps the inset lip only when both sides are open. Next to
-    // another hole it goes to the real corner, which both tiles share, so the
-    // two fills meet on the exact same line.
-    const a = openN && openW ? { x: mid.x, y: ry - fh * rim } : corners[0];
-    const b = openN && openE ? { x: mid.x + fw * rim, y: ry } : corners[1];
-    const c = openS && openE ? { x: mid.x, y: ry + fh * rim } : corners[2];
-    const d = openS && openW ? { x: mid.x - fw * rim, y: ry } : corners[3];
+    // The hole covers the whole tile: the ground of the un-dug tile next to it
+    // is what the soft lip blends into, with no flat strip in between.
+    const [a, b, c, d] = corners;
     const poly = [a, b, c, d];
 
     const path = (pts: RPoint[]): void => {
@@ -1560,24 +1554,38 @@ export class Renderer {
     g.restore();
     g.restore();
 
-    // Rim lines only on open sides, so no line crosses the inside of a group.
+    // Soft lip on the open sides: wide, faint rings darken the grass and turn
+    // it into soil, so the ground next to the hole blends into the hole instead
+    // of meeting it on a hard line. A merged side gets nothing.
     const line = (p: RPoint, q: RPoint): void => {
       g.beginPath();
       g.moveTo(p.x, p.y);
       g.lineTo(q.x, q.y);
       g.stroke();
     };
-    g.strokeStyle = rock ? 'rgba(18,18,16,0.7)' : 'rgba(20,13,7,0.7)';
-    g.lineWidth = Math.max(1, 2 * z);
-    if (openN) line(a, b);
-    if (openE) line(b, c);
+    const edges: [RPoint, RPoint][] = [];
+    if (openN) edges.push([a, b]);
+    if (openE) edges.push([b, c]);
+    if (openS) edges.push([c, d]);
+    if (openW) edges.push([d, a]);
+    g.lineCap = 'butt';
+    const rings: [number, string][] = [
+      [8.5, rock ? 'rgba(26,28,24,0.05)' : 'rgba(26,34,16,0.05)'],
+      [5.5, rock ? 'rgba(26,28,24,0.07)' : 'rgba(28,36,16,0.07)'],
+      [3.2, rock ? 'rgba(58,56,50,0.16)' : 'rgba(60,44,26,0.16)'],
+      [1.8, rock ? 'rgba(128,126,116,0.28)' : 'rgba(142,112,74,0.3)'],
+    ];
+    for (const [width, color] of rings) {
+      g.strokeStyle = color;
+      g.lineWidth = Math.max(0.6, width * z);
+      for (const [p, q] of edges) line(p, q);
+    }
+    // The near lip still catches a little light.
+    g.strokeStyle = rock ? 'rgba(206,204,190,0.24)' : 'rgba(214,180,132,0.26)';
+    g.lineWidth = Math.max(0.8, 1.2 * z);
     if (openS) line(c, d);
-    if (openW) line(d, a);
-    // The near lip catches the light; a merged side has no lip.
-    g.strokeStyle = rock ? 'rgba(206,204,190,0.5)' : 'rgba(210,172,120,0.55)';
-    g.lineWidth = Math.max(1, 1.6 * z);
-    if (openS) line(c, d);
     if (openE) line(b, c);
+    g.lineCap = 'butt';
   }
 
   /**
