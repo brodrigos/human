@@ -110,6 +110,7 @@ precision highp float;
 uniform sampler2D uH;      // height per tile (R16F)
 uniform sampler2D uC;      // base tile color
 uniform sampler2D uD;      // signed distance to the coast (R16F, in tiles)
+uniform sampler2D uM;      // dug ground (R8: 255 = pit)
 uniform vec2 uWorld;       // map width, height in tiles
 uniform vec2 uCam;         // camera in tiles
 uniform vec2 uCenter;      // screen center in canvas pixels
@@ -271,6 +272,12 @@ void main() {
   // a bit more color: the ground looked washed out
   float lum = dot(land, vec3(0.299, 0.587, 0.114));
   land = mix(vec3(lum), land, 1.18);
+  // Dug ground and the slope that runs into it turn to bare soil: the grass
+  // of the next tile must not show as a green wall inside the hole.
+  float dug = texture(uM, clamp(toUv(p), vec2(0.0), vec2(1.0))).r;
+  float soilMix = smoothstep(0.3, 0.9, dug) * 0.85;
+  vec3 soil = vec3(0.33, 0.24, 0.14) * (0.6 + lum * 0.9);
+  land = mix(land, soil, soilMix);
   // wet sand just above the waterline
   land *= 1.0 - (1.0 - smoothstep(0.0, band * 2.4, -d)) * 0.15;
   // horizon: distant terrain loses contrast
@@ -402,6 +409,8 @@ interface Upload {
   h: number;
   tiles: number[];
   heights: number[];
+  /** Dig cuts per tile (0 = original ground). */
+  cuts?: number[];
 }
 
 export class TerrainGL {
@@ -411,6 +420,7 @@ export class TerrainGL {
   private hTex: WebGLTexture | null = null;
   private cTex: WebGLTexture | null = null;
   private dTex: WebGLTexture | null = null;
+  private mTex: WebGLTexture | null = null;
   private vao: WebGLVertexArrayObject | null = null;
   private uni: Record<string, WebGLUniformLocation | null> = {};
   private uploadedStamp = -1;
@@ -436,6 +446,7 @@ export class TerrainGL {
       this.hTex = null;
       this.cTex = null;
       this.dTex = null;
+      this.mTex = null;
       this.uni = {};
       this.uploadedStamp = -1;
       this.ok = !!this.gl && this.init();
@@ -491,6 +502,7 @@ export class TerrainGL {
       'uH',
       'uC',
       'uD',
+      'uM',
       'uWorld',
       'uCam',
       'uCenter',
@@ -511,7 +523,8 @@ export class TerrainGL {
     this.hTex = this.makeTex(gl);
     this.cTex = this.makeTex(gl);
     this.dTex = this.makeTex(gl);
-    return this.hTex !== null && this.cTex !== null && this.dTex !== null;
+    this.mTex = this.makeTex(gl);
+    return this.hTex !== null && this.cTex !== null && this.dTex !== null && this.mTex !== null;
   }
 
   private makeTex(gl: WebGL2RenderingContext): WebGLTexture | null {
@@ -528,7 +541,7 @@ export class TerrainGL {
   /** Re-uploads the textures when the world changes. */
   upload(world: Upload): void {
     const gl = this.gl;
-    if (!gl || !this.hTex || !this.cTex || !this.dTex) return;
+    if (!gl || !this.hTex || !this.cTex || !this.dTex || !this.mTex) return;
     if (this.uploadedStamp === world.stamp) return;
     const { w, h, tiles, heights } = world;
 
@@ -610,6 +623,36 @@ export class TerrainGL {
     gl.bindTexture(gl.TEXTURE_2D, this.dTex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, w, h, 0, gl.RED, gl.HALF_FLOAT, ds);
 
+    // Dug mask: the shader paints bare soil on these tiles and on the slope
+    // around them. Linear sampling gives the soft edge for free.
+    let ms = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) ms[i] = (world.cuts?.[i] ?? 0) > 0 ? 255 : 0;
+    // Spread the mask over the next tiles: their corners drop toward the pit,
+    // so their whole slope is bare soil, not grass. Linear sampling then
+    // softens the outer edge.
+    for (let pass = 0; pass < 2; pass++) {
+      const next = new Uint8Array(w * h);
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          let sum = 0;
+          let n = 0;
+          for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+              const nx = x + dx;
+              const ny = y + dy;
+              if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+              sum += ms[ny * w + nx];
+              n++;
+            }
+          }
+          next[y * w + x] = sum / n;
+        }
+      }
+      ms = next;
+    }
+    gl.bindTexture(gl.TEXTURE_2D, this.mTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, w, h, 0, gl.RED, gl.UNSIGNED_BYTE, ms);
+
     this.uploadedStamp = world.stamp;
   }
 
@@ -647,6 +690,9 @@ export class TerrainGL {
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, this.dTex);
     gl.uniform1i(this.uni.uD, 2);
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, this.mTex);
+    gl.uniform1i(this.uni.uM, 3);
 
     gl.uniform2f(this.uni.uWorld, o.worldW, o.worldH);
     gl.uniform2f(this.uni.uCam, o.camera.x, o.camera.y);

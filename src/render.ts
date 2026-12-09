@@ -394,6 +394,7 @@ export class Renderer {
           h: this.state.h,
           tiles: this.state.tiles,
           heights: this.state.heights,
+          cuts: this.state.cuts,
         });
         this.terrain.render({
           w: this.canvas.width,
@@ -1518,6 +1519,42 @@ export class Renderer {
         quad(d, a, wall);
         g.fill();
       }
+      // Soil grain on the walls: layers and loose earth, like the floor.
+      const wallTex = (p: RPoint, q: RPoint, seed: number): void => {
+        for (let s = 1; s <= 3; s++) {
+          const dy = (wall * s) / 4;
+          g.strokeStyle =
+            s % 2
+              ? rock
+                ? 'rgba(190,188,176,0.10)'
+                : 'rgba(178,142,98,0.12)'
+              : rock
+                ? 'rgba(18,18,16,0.14)'
+                : 'rgba(22,15,9,0.16)';
+          g.lineWidth = Math.max(0.8, 1 * z);
+          g.beginPath();
+          g.moveTo(p.x, p.y + dy);
+          g.lineTo(q.x, q.y + dy);
+          g.stroke();
+        }
+        for (let s = 0; s < 7; s++) {
+          const t = hashTile(tx, ty, seed + s);
+          const d = 0.12 + hashTile(tx, ty, seed + 20 + s) * 0.82;
+          const px = p.x + (q.x - p.x) * t;
+          const py = p.y + (q.y - p.y) * t + wall * d;
+          g.fillStyle =
+            s % 2
+              ? rock
+                ? 'rgba(196,194,182,0.16)'
+                : 'rgba(184,148,104,0.18)'
+              : rock
+                ? 'rgba(12,12,10,0.18)'
+                : 'rgba(16,10,5,0.2)';
+          g.fillRect(px - 0.7, py - 0.7, 1.4, 1.4);
+        }
+      };
+      if (openN) wallTex(a, b, 160);
+      if (openW) wallTex(d, a, 180);
       // Mine levels: a lit ledge every three cuts, on the far wall only.
       const steps = Math.min(3, Math.floor((cut - 1) / 3));
       if (steps > 0) {
@@ -1570,8 +1607,9 @@ export class Renderer {
     if (openW) edges.push([d, a]);
     g.lineCap = 'butt';
     const rings: [number, string][] = [
-      [8.5, rock ? 'rgba(26,28,24,0.05)' : 'rgba(26,34,16,0.05)'],
-      [5.5, rock ? 'rgba(26,28,24,0.07)' : 'rgba(28,36,16,0.07)'],
+      [8.5, rock ? 'rgba(26,28,24,0.05)' : 'rgba(34,28,18,0.05)'],
+      [5.5, rock ? 'rgba(26,28,24,0.07)' : 'rgba(34,28,18,0.07)'],
+      [4, rock ? 'rgba(58,56,50,0.08)' : 'rgba(56,42,26,0.1)'],
       [3.2, rock ? 'rgba(58,56,50,0.16)' : 'rgba(60,44,26,0.16)'],
       [1.8, rock ? 'rgba(128,126,116,0.28)' : 'rgba(142,112,74,0.3)'],
     ];
