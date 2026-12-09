@@ -47,6 +47,24 @@ export function paintItem(g: CanvasRenderingContext2D, id: string): void {
       }
       break;
     }
+    case 'sapling': {
+      line(g, 16, 27, 16, 14, 2.2, dark);
+      g.fillStyle = c;
+      g.beginPath();
+      g.ellipse(11, 12, 5.4, 2.6, -0.5, 0, Math.PI * 2);
+      g.fill();
+      g.beginPath();
+      g.ellipse(21, 11, 5.4, 2.6, 0.5, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = light;
+      g.beginPath();
+      g.ellipse(10.6, 11.4, 2.2, 1, -0.5, 0, Math.PI * 2);
+      g.fill();
+      g.beginPath();
+      g.ellipse(21.4, 10.4, 2.2, 1, 0.5, 0, Math.PI * 2);
+      g.fill();
+      break;
+    }
     case 'stone': {
       g.fillStyle = c;
       g.beginPath();

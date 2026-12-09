@@ -38,7 +38,7 @@ class Game implements GameRef {
   renderer: Renderer;
   ui: UI;
   placement: string | null = null;
-  digMode: 'dig' | 'fill' | null = null;
+  digMode: 'dig' | 'fill' | 'plant' | null = null;
   panel: PanelState | null = null;
 
   private canvas: HTMLCanvasElement;
@@ -91,7 +91,7 @@ class Game implements GameRef {
     if (kind && this.renderer.hover) this.refreshGhost();
   }
 
-  setDigMode(mode: 'dig' | 'fill' | null): void {
+  setDigMode(mode: 'dig' | 'fill' | 'plant' | null): void {
     const next = this.digMode === mode ? null : mode;
     this.digMode = next;
     if (next) this.placement = null;
@@ -99,6 +99,7 @@ class Game implements GameRef {
     this.ui.applyPlacement();
     if (next === 'dig') this.toast('Modo cavar: toque no chão perto de você.', 'info');
     else if (next === 'fill') this.toast('Modo aterrar: toque numa cova. Gasta 1 terra.', 'info');
+    else if (next === 'plant') this.toast('Modo plantar: toque em chão livre. Gasta 1 muda.', 'info');
   }
 
   setPanel(panel: PanelState | null): void {
@@ -193,6 +194,8 @@ class Game implements GameRef {
         this.setDigMode('dig');
       } else if (k === 'r') {
         this.setDigMode('fill');
+      } else if (k === 'p') {
+        this.setDigMode('plant');
       } else if (k === 'escape') {
         if (!document.getElementById('help')?.classList.contains('hidden')) this.ui.toggleHelp(false);
         else if (this.digMode) this.setDigMode(null);
@@ -343,11 +346,12 @@ class Game implements GameRef {
       return;
     }
     if (Math.hypot(tx + 0.5 - you.x, ty + 0.5 - you.y) > DIG_RANGE) {
-      this.toast('Chegue perto do chão. Andando até lá — toque de novo para cavar.');
+      this.toast('Chegue perto do chão. Andando até lá — toque de novo.');
       this.send({ t: 'goto', x: tx + 0.5, y: ty + 0.5 });
       return;
     }
-    this.send({ t: this.digMode === 'fill' ? 'fill' : 'dig', x: tx, y: ty });
+    const action = this.digMode === 'fill' ? 'fill' : this.digMode === 'plant' ? 'plant' : 'dig';
+    this.send({ t: action, x: tx, y: ty });
   }
 
   private gotoAt(clientX: number, clientY: number): void {
@@ -453,7 +457,11 @@ class Game implements GameRef {
       const sub = document.createElement('div');
       sub.className = locked ? 'tt-bad' : 'tt-sub';
       sub.textContent = node.gone
-        ? `Volta a crescer em ${Math.max(0, Math.ceil((node.regrowAt - Date.now()) / 1000))}s`
+        ? node.regrowAt > 0
+          ? `Volta a crescer em ${Math.max(0, Math.ceil((node.regrowAt - Date.now()) / 1000))}s`
+          : node.type === 'tree'
+            ? 'Derrubada — plante uma muda'
+            : 'Não volta mais'
         : locked
           ? `Precisa de ${toolName(def.tool!, def.tier)}`
           : 'Clique para coletar';

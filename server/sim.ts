@@ -25,6 +25,9 @@ import {
   TICK_MS,
 } from '../shared/constants.ts';
 import {
+  TILE_FOREST,
+  TILE_GRASS,
+  TILE_HILL,
   TILE_ROCK,
   TILE_WATER,
   type ChatMsg,
@@ -183,6 +186,8 @@ interface SaveFile {
   cuts?: [number, number][];
   /** Veios enterrados já encontrados (índices), para não nascerem de novo. */
   veins?: number[];
+  /** Árvores plantadas por mudas: nascem de novo ao carregar a sala. */
+  planted?: { id: number; x: number; y: number }[];
   nodes: { id: number; gone: boolean; regrowAt: number }[];
   structures: SStruct[];
   tech: string[];
@@ -213,6 +218,8 @@ export class Room {
   seed: number;
   world: World;
   nodes = new Map<number, SNode>();
+  /** Próximo id de recurso: árvores plantadas entram depois das do mapa. */
+  private nextNodeId = 0;
   structures = new Map<number, SStruct>();
   players = new Map<string, SP>();
   tech = new Set<string>();
@@ -252,7 +259,12 @@ export class Room {
     this.world.nodes.forEach((n, i) => {
       this.nodes.set(i, { id: i, type: n.type, x: n.x, y: n.y, gone: false, regrowAt: 0 });
     });
+    this.nextNodeId = this.world.nodes.length;
     if (saved) {
+      for (const t of saved.planted ?? []) {
+        this.nodes.set(t.id, { id: t.id, type: 'tree', x: t.x, y: t.y, gone: false, regrowAt: 0 });
+        this.nextNodeId = Math.max(this.nextNodeId, t.id + 1);
+      }
       // Chão escavado: a mesma conta do corte reconstrói altura e cova.
       for (const [i, c] of saved.cuts ?? []) {
         if (!Number.isInteger(i) || i < 0 || i >= this.cuts.length) continue;
@@ -347,10 +359,15 @@ export class Room {
     for (let i = 0; i < this.cuts.length; i++) if (this.cuts[i] > 0) cuts.push([i, this.cuts[i]]);
     const veins: number[] = [];
     for (const [i, v] of this.buried) if (v.taken) veins.push(i);
+    const planted: { id: number; x: number; y: number }[] = [];
+    for (const n of this.nodes.values()) {
+      if (n.id >= this.world.nodes.length) planted.push({ id: n.id, x: n.x, y: n.y });
+    }
     const payload: SaveFile = {
       seed: this.seed,
       cuts,
       veins,
+      planted,
       nodes: [...this.nodes.values()].map((n) => ({ id: n.id, gone: n.gone, regrowAt: n.regrowAt })),
       structures: [...this.structures.values()],
       tech: [...this.tech],
@@ -801,7 +818,11 @@ export class Room {
     const node = this.nodes.get(nodeId);
     if (!node) return;
     if (node.gone) {
-      this.toast(p, 'Esse recurso foi coletado. Ele volta a crescer.', 'bad');
+      this.toast(
+        p,
+        node.regrowAt > 0 ? 'Esse recurso foi coletado. Ele volta a crescer.' : 'Isso não volta mais.',
+        'bad',
+      );
       return;
     }
     const def = NODES[node.type];
@@ -896,6 +917,59 @@ export class Room {
 
   fill(p: SP, x: number, y: number): void {
     this.startTerrain(p, x, y, true);
+  }
+
+  /** Planta uma muda: nasce uma árvore nova, ou o toco volta a crescer. */
+  plant(p: SP, x: number, y: number): void {
+    if (!Number.isInteger(x) || !Number.isInteger(y)) return;
+    if (x < 0 || y < 0 || x >= this.world.w || y >= this.world.h) return;
+    if ((p.inv.sapling ?? 0) <= 0) {
+      this.toast(p, 'Falta muda. Derrube árvores para juntar.', 'bad');
+      return;
+    }
+    if (Math.hypot(x + 0.5 - p.x, y + 0.5 - p.y) > DIG_RANGE) {
+      this.toast(p, 'Chegue mais perto do chão.', 'bad');
+      return;
+    }
+    if (Math.abs(x + 0.5 - p.x) < 0.5 && Math.abs(y + 0.5 - p.y) < 0.5) {
+      this.toast(p, 'Saia de cima do tile.', 'bad');
+      return;
+    }
+    const i = y * this.world.w + x;
+    const base = this.baseTiles[i];
+    if (base !== TILE_GRASS && base !== TILE_FOREST && base !== TILE_HILL) {
+      this.toast(p, 'Árvore só nasce em campo, floresta ou morro.', 'bad');
+      return;
+    }
+    if (this.cuts[i] > 0) {
+      this.toast(p, 'Aterre a cova antes de plantar.', 'bad');
+      return;
+    }
+    if (this.structAt(x, y)) {
+      this.toast(p, 'Tem uma construção aí.', 'bad');
+      return;
+    }
+    const node = this.nodeAt(x, y);
+    if (node && !node.gone) {
+      this.toast(p, 'Já tem um recurso aí.', 'bad');
+      return;
+    }
+    if (node && node.type !== 'tree') {
+      this.toast(p, 'Esse chão já deu pedra e não volta.', 'bad');
+      return;
+    }
+    this.pay(p, { sapling: 1 });
+    if (node) {
+      node.gone = false;
+      node.regrowAt = 0;
+      this.dirtyNodes.add(node.id);
+    } else {
+      const id = this.nextNodeId++;
+      this.nodes.set(id, { id, type: 'tree', x, y, gone: false, regrowAt: 0 });
+      this.dirtyNodes.add(id);
+    }
+    this.refreshWalk(x, y);
+    this.toast(p, 'Muda plantada. Nasceu uma árvore.', 'good');
   }
 
   private tickDig(p: SP, dt: number): void {
@@ -1148,7 +1222,7 @@ export class Room {
       else this.tickIntent(p, dt);
     }
     for (const n of this.nodes.values()) {
-      if (n.gone && now >= n.regrowAt) {
+      if (n.gone && n.regrowAt > 0 && now >= n.regrowAt) {
         n.gone = false;
         n.regrowAt = 0;
         this.dirtyNodes.add(n.id);
@@ -1224,11 +1298,18 @@ export class Room {
     if (job.progress >= 1) {
       for (const y of def.yields) this.addItem(p, y.item, y.count);
       node.gone = true;
-      node.regrowAt = Date.now() + def.respawn * 1000;
+      node.regrowAt = def.respawn > 0 ? Date.now() + def.respawn * 1000 : 0;
       this.dirtyNodes.add(node.id);
       this.refreshWalk(node.x, node.y);
       p.job = null;
       this.toast(p, `${def.yields.map((y) => `+${y.count} ${itemName(y.item)}`).join(' · ')}`, 'good');
+      if (def.respawn <= 0) {
+        this.toast(
+          p,
+          node.type === 'tree' ? 'Derrubada. Plante uma muda para nascer outra.' : 'Não volta mais.',
+          'info',
+        );
+      }
     }
   }
 
@@ -1317,6 +1398,9 @@ export class Room {
         break;
       case 'fill':
         this.fill(p, msg.x, msg.y);
+        break;
+      case 'plant':
+        this.plant(p, msg.x, msg.y);
         break;
       case 'stop':
         this.stop(p);

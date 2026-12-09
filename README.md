@@ -2,7 +2,7 @@
 
 Sandbox cooperativo visto de cima: um mapa compartilhado, alguns amigos e quase nada nas mãos. O servidor manda no mundo; todo mundo joga na mesma sala persistente, junta recursos, fabrica ferramentas, constrói uma base e escava o chão atrás de minério.
 
-Projeto em desenvolvimento (v0.1.0). A meta da primeira fase vai até o cobre.
+Projeto em desenvolvimento (v0.1.1). A meta da primeira fase vai até o cobre.
 
 ![jogador cavando perto de veios de carvão](docs/captura.png)
 
@@ -16,6 +16,7 @@ Projeto em desenvolvimento (v0.1.0). A meta da primeira fase vai até o cobre.
 - Eras e descobertas: Mãos → Pedra → Fogo → Cerâmica → Cobre.
 - **Edição do terreno**: cava-se o chão tile a tile (até 10 cortes) e aterra-se com a terra que sai da cova.
 - **Minérios enterrados**: veios escondidos de carvão e cobre até 7 cortes de profundidade. Quanto mais fundo, maior o veio. Um sinal de prospecção avisa quando há veio por perto.
+- **Árvores e pedras com regra nova**: cortar uma árvore dá madeira e 3 mudas, mas ela não nasce de novo. A muda plantada vira outra árvore. Pedra solta e minério também não voltam.
 - Controle por teclado e mouse no desktop; no iPhone, toque, pinça para zoom e botões na tela.
 
 ## Requisitos
@@ -80,7 +81,7 @@ O servidor tem um teste de vida em `GET /health`, que responde `{"ok":true,"room
 
 ## Salvamento do mundo
 
-Cada sala é salva em `data/rooms/<sala>.json` a cada 30 segundos e quando um jogador sai. O arquivo guarda a semente do mapa, os cortes de escavação, os veios já encontrados, os recursos colhidos, as construções, as descobertas, os baús, os fornos e os inventários.
+Cada sala é salva em `data/rooms/<sala>.json` a cada 30 segundos e quando um jogador sai. O arquivo guarda a semente do mapa, os cortes de escavação, os veios já encontrados, as árvores plantadas, os recursos colhidos, as construções, as descobertas, os baús, os fornos e os inventários.
 
 Para começar um mundo novo, apague o arquivo da sala com o servidor parado. A pasta `data/rooms/` está no `.gitignore`.
 
@@ -100,6 +101,7 @@ Ao abrir o jogo, digite um nome e uma sala. Use o botão **Copiar convite** para
 | `B` | Construir |
 | `E` | Modo cavar |
 | `R` | Modo aterrar |
+| `P` | Modo plantar |
 | `Enter` | Conversar |
 | `Esc` | Fechar painel ou cancelar |
 | `H` | Ajuda |
@@ -108,7 +110,7 @@ Ao abrir o jogo, digite um nome e uma sala. Use o botão **Copiar convite** para
 
 - Toque no chão para andar até o ponto, ou no recurso para coletar.
 - Arraste para rolar a câmera e use a pinça para o zoom.
-- Os botões **Fabricar**, **Construir**, **Cavar**, **Chat** e **?** ficam na tela.
+- Os botões **Fabricar**, **Construir**, **Cavar**, **Plantar**, **Chat** e **?** ficam na tela.
 
 ### Cavar e achar minério
 
@@ -119,6 +121,13 @@ Ao abrir o jogo, digite um nome e uma sala. Use o botão **Copiar convite** para
 5. **Aterrar** (ou `R`) devolve um corte e gasta 1 Terra. A cova rasa volta ao nível original.
 6. Cada tile aceita até 10 cortes. O chão perto da água não desce mais, para a água não entrar: os poços fundos ficam no alto do morro.
 7. Veio fundo rende mais: veio de profundidade 3 ou mais dá 2 minérios por tile; de profundidade 6 ou mais dá 3. Cortes vizinhos e fundos formam uma trincheira para atravessar o morro.
+
+### Árvores, pedras e mudas
+
+- Uma árvore cortada dá 2 Madeira, 1 Graveto e 3 Mudas. Ela não nasce de novo.
+- Aperte `P` (ou toque em **Plantar**) e toque em campo, floresta ou morro vazio. Gasta 1 muda e nasce uma árvore.
+- Não dá para plantar em cova: aterre antes.
+- Pedra solta, carvão, cobre e ferro também não voltam depois de extraídos.
 
 Ferro já aparece no mapa, mas pede picareta de bronze: fica para a próxima fase.
 
@@ -156,6 +165,7 @@ O servidor tem a palavra final: o cliente só pede ações e desenha o estado qu
 
 ## Versões
 
+- **v0.1.1** — árvores não nascem de novo e dão 3 mudas; pedra e minério não voltam; plantar muda no chão.
 - **v0.1.0** — primeiro release: mundo compartilhado, coleta, fabricação, construções, forno, chat e edição do terreno com veios enterrados.
 
 Veja todas as versões na página de [releases](https://github.com/brodrigos/human/releases).

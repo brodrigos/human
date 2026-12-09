@@ -29,11 +29,11 @@ export type PanelState = { kind: 'craft' } | { kind: 'build' } | { kind: 'struct
 export interface GameRef {
   state: ClientState;
   placement: string | null;
-  digMode: 'dig' | 'fill' | null;
+  digMode: 'dig' | 'fill' | 'plant' | null;
   panel: PanelState | null;
   send(msg: ClientMsg): void;
   setPlacement(kind: string | null): void;
-  setDigMode(mode: 'dig' | 'fill' | null): void;
+  setDigMode(mode: 'dig' | 'fill' | 'plant' | null): void;
   setPanel(panel: PanelState | null): void;
   toast(text: string, kind?: 'good' | 'bad' | 'info'): void;
 }
@@ -147,6 +147,7 @@ export class UI {
         else if (act === 'build') this.game.setPanel(this.game.panel?.kind === 'build' ? null : { kind: 'build' });
         else if (act === 'dig') this.game.setDigMode('dig');
         else if (act === 'fill') this.game.setDigMode('fill');
+        else if (act === 'plant') this.game.setDigMode('plant');
         else if (act === 'chat') {
           const app = document.getElementById('app');
           const open = app?.classList.toggle('chat-open');
@@ -191,6 +192,7 @@ export class UI {
     if (def) this.buildHintText.textContent = `Colocando ${def.name} — clique no mapa`;
     else if (dig === 'dig') this.buildHintText.textContent = 'Cavando — toque no chão perto de você';
     else if (dig === 'fill') this.buildHintText.textContent = 'Aterrando — toque numa cova (1 terra por corte)';
+    else if (dig === 'plant') this.buildHintText.textContent = 'Plantando — toque em chão livre (1 muda por árvore)';
   }
 
   toast(text: string, kind: 'good' | 'bad' | 'info' = 'info'): void {
@@ -487,12 +489,13 @@ export class UI {
     // Terreno primeiro: cavar é como se acha o minério que não aparece na
     // superfície. Fica aqui porque também é uma escolha de "peça" no mapa.
     const soil = s.inv.soil ?? 0;
+    const saplings = s.inv.sapling ?? 0;
     body.append(h('div', 'section-label', 'Terreno'));
     body.append(
       h(
         'div',
         'row-note',
-        'Cavar baixa o chão e revela veios escondidos. Cave fundo no morro: os veios maiores ficam embaixo. Aterrar devolve um corte e gasta terra.',
+        'Cortar uma árvore dá madeira e 3 mudas. Ela não nasce de novo: plante a muda para nascer outra. Pedra e minério também não voltam. Cavar baixa o chão e aterrar devolve um corte.',
       ),
     );
     const terrain = h('div', 'btn-grid');
@@ -510,7 +513,14 @@ export class UI {
       this.game.setPanel(null);
       this.game.setDigMode('fill');
     });
-    terrain.append(digBtn, fillBtn);
+    const plantBtn = h('button', 'chip-btn', `🌱 Plantar (${saplings})`);
+    plantBtn.type = 'button';
+    plantBtn.title = 'Plantar muda (P)';
+    plantBtn.addEventListener('click', () => {
+      this.game.setPanel(null);
+      this.game.setDigMode('plant');
+    });
+    terrain.append(digBtn, fillBtn, plantBtn);
     body.append(terrain);
     body.append(h('div', 'section-label', 'Construções'));
 

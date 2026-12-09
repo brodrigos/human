@@ -138,6 +138,7 @@ export type ClientMsg =
   | { t: 'gather'; nodeId: number }
   | { t: 'dig'; x: number; y: number }
   | { t: 'fill'; x: number; y: number }
+  | { t: 'plant'; x: number; y: number }
   | { t: 'stop' }
   | { t: 'craft'; recipe: string }
   | { t: 'build'; kind: string; x: number; y: number }

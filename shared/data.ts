@@ -5,6 +5,7 @@ export type ToolKind = 'axe' | 'pickaxe';
 export type ItemShape =
   | 'stick'
   | 'fiber'
+  | 'sapling'
   | 'stone'
   | 'wood'
   | 'clay'
@@ -32,6 +33,7 @@ export const ITEMS: Record<string, ItemDef> = {
   fiber: { name: 'Fibra', color: '#b7b55b', shape: 'fiber', desc: 'Vira corda.' },
   stone: { name: 'Pedra', color: '#9a978e', shape: 'stone', desc: 'Ferramentas, forno e paredes.' },
   wood: { name: 'Madeira', color: '#8a6234', shape: 'wood', desc: 'Tábuas, carvão vegetal, construção.' },
+  sapling: { name: 'Muda', color: '#6f9c4a', shape: 'sapling', desc: 'Plante no chão para nascer uma árvore.' },
   clay: { name: 'Argila', color: '#b8825f', shape: 'clay', desc: 'Tijolos e forno.' },
   soil: { name: 'Terra', color: '#6f573c', shape: 'clay', desc: 'Chão escavado. Serve para aterrar covas.' },
   coal: { name: 'Carvão', color: '#3a3a3e', shape: 'coal', desc: 'Combustível do forno.' },
@@ -71,6 +73,7 @@ export interface NodeDef {
   /** Segundos de coleta com a ferramenta mínima. */
   duration: number;
   yields: { item: string; count: number }[];
+  /** Segundos para voltar a nascer. 0 = nunca volta. */
   respawn: number;
   desc: string;
 }
@@ -100,7 +103,7 @@ export const NODES: Record<string, NodeDef> = {
     tier: 0,
     duration: 2,
     yields: [{ item: 'stone', count: 1 }],
-    respawn: 60,
+    respawn: 0,
     desc: 'Pedras que cabem na mão.',
   },
   tree: {
@@ -111,8 +114,9 @@ export const NODES: Record<string, NodeDef> = {
     yields: [
       { item: 'wood', count: 2 },
       { item: 'stick', count: 1 },
+      { item: 'sapling', count: 3 },
     ],
-    respawn: 110,
+    respawn: 0,
     desc: 'Precisa de machadinha.',
   },
   clay: {
@@ -130,7 +134,7 @@ export const NODES: Record<string, NodeDef> = {
     tier: 1,
     duration: 4.5,
     yields: [{ item: 'coal', count: 1 }],
-    respawn: 190,
+    respawn: 0,
     desc: 'Precisa de picareta de pedra.',
   },
   copper: {
@@ -139,7 +143,7 @@ export const NODES: Record<string, NodeDef> = {
     tier: 1,
     duration: 5.5,
     yields: [{ item: 'copper_ore', count: 1 }],
-    respawn: 240,
+    respawn: 0,
     desc: 'Manchas verdes na pedra. Precisa de picareta de pedra.',
   },
   iron: {
@@ -148,7 +152,7 @@ export const NODES: Record<string, NodeDef> = {
     tier: 3,
     duration: 7,
     yields: [{ item: 'iron_ore', count: 1 }],
-    respawn: 400,
+    respawn: 0,
     desc: 'Ferro de verdade. Precisa de picareta de bronze — próxima fase.',
   },
 };
