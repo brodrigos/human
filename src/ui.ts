@@ -14,11 +14,13 @@ import {
 } from '../shared/data.ts';
 import type { ClientMsg, StructureInfo } from '../shared/types.ts';
 import {
+  TILE_DESERT,
   TILE_FOREST,
   TILE_GRASS,
   TILE_HILL,
   TILE_ROCK,
   TILE_SAND,
+  TILE_SNOW,
   TILE_WATER,
 } from '../shared/types.ts';
 import type { ClientState } from './state.ts';
@@ -35,6 +37,7 @@ export interface GameRef {
   setPlacement(kind: string | null): void;
   setDigMode(mode: 'dig' | 'fill' | 'plant' | null): void;
   toggleBoat(): void;
+  rotateView(): void;
   setPanel(panel: PanelState | null): void;
   toast(text: string, kind?: 'good' | 'bad' | 'info'): void;
 }
@@ -46,6 +49,8 @@ const MINI_COLORS: Record<number, string> = {
   [TILE_FOREST]: '#4b6638',
   [TILE_ROCK]: '#8f8b7e',
   [TILE_HILL]: '#7f8d52',
+  [TILE_DESERT]: '#c8ab7a',
+  [TILE_SNOW]: '#eef4f6',
 };
 
 function h<K extends keyof HTMLElementTagNameMap>(
@@ -150,6 +155,7 @@ export class UI {
         else if (act === 'fill') this.game.setDigMode('fill');
         else if (act === 'plant') this.game.setDigMode('plant');
         else if (act === 'boat') this.game.toggleBoat();
+        else if (act === 'rotate') this.game.rotateView();
         else if (act === 'chat') {
           const app = document.getElementById('app');
           const open = app?.classList.toggle('chat-open');

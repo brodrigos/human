@@ -108,6 +108,12 @@ class Game implements GameRef {
     this.send({ t: 'boat' });
   }
 
+  /** Turns the map view by 90°. It only changes the view, not the world. */
+  rotateView(): void {
+    if (!this.joined) return;
+    this.renderer.rotate();
+  }
+
   setPanel(panel: PanelState | null): void {
     this.digMode = null;
     if (panel) this.setPlacement(null);
@@ -207,6 +213,8 @@ class Game implements GameRef {
         this.setDigMode('plant');
       } else if (k === 'v') {
         this.toggleBoat();
+      } else if (k === 'q') {
+        this.rotateView();
       } else if (k === 'escape') {
         if (!document.getElementById('help')?.classList.contains('hidden')) this.ui.toggleHelp(false);
         else if (this.digMode) this.setDigMode(null);

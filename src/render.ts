@@ -3,11 +3,13 @@
 import { HEIGHT_PX, SEA_LEVEL, TILE_H, TILE_W } from '../shared/constants.ts';
 import { BUILDS, NODES } from '../shared/data.ts';
 import {
+  TILE_DESERT,
   TILE_FOREST,
   TILE_GRASS,
   TILE_HILL,
   TILE_ROCK,
   TILE_SAND,
+  TILE_SNOW,
   TILE_WATER,
 } from '../shared/types.ts';
 import type { ClientState } from './state.ts';
@@ -23,7 +25,9 @@ const GROUND: Record<number, string[]> = {
   [TILE_GRASS]: ['#6f8b48', '#759250', '#698541', '#7d9b55', '#728e4b'],
   [TILE_FOREST]: ['#4c6835', '#526f3b', '#476130', '#557442'],
   [TILE_HILL]: ['#7f8d52', '#879457', '#79874d', '#8d9a5e'],
-  [TILE_ROCK]: ['#8a867a', '#959184', '#807c70', '#9d998c'],
+  [TILE_ROCK]: ['#6d6e6c', '#7b7c79', '#626360', '#878885'],
+  [TILE_DESERT]: ['#c9a877', '#d2b184', '#bf9e6e', '#dab98c'],
+  [TILE_SNOW]: ['#e8eef0', '#f2f7f8', '#dde5e8', '#f8fbfc'],
 };
 
 /** Sea color by depth (0 = shallow, 1 = deep). */
@@ -92,6 +96,8 @@ export class Renderer {
   private cy = 0;
   time = 0;
   camera = { x: 48, y: 48, zoom: 1.15, pitch: 1 };
+  /** View rotation in 90° steps: 0..3. */
+  private rot = 0;
   hover: { x: number; y: number } | null = null;
   ghost: { kind: string; x: number; y: number; valid: boolean } | null = null;
   private interp = new Map<string, RPoint>();
@@ -166,6 +172,32 @@ export class Renderer {
     this.camera.zoom = Math.max(0.7, Math.min(1.9, this.camera.zoom * (1 + delta)));
   }
 
+  /** Turns the whole map view by one 90° step. */
+  rotate(step = 1): void {
+    this.rot = (this.rot + step) & 3;
+  }
+
+  /** World offset -> projected offset, turned by the current view rotation. */
+  private turn(dx: number, dy: number): RPoint {
+    if (this.rot === 1) return { x: -dy, y: dx };
+    if (this.rot === 2) return { x: -dx, y: -dy };
+    if (this.rot === 3) return { x: dy, y: -dx };
+    return { x: dx, y: dy };
+  }
+
+  private unturn(rx: number, ry: number): RPoint {
+    if (this.rot === 1) return { x: ry, y: -rx };
+    if (this.rot === 2) return { x: -rx, y: -ry };
+    if (this.rot === 3) return { x: -ry, y: rx };
+    return { x: rx, y: ry };
+  }
+
+  /** Painter order depth: bigger is nearer the camera. */
+  private depthAt(x: number, y: number): number {
+    const r = this.turn(x, y);
+    return r.x + r.y;
+  }
+
   /** Height pixels projected for a tile (relief exaggerated on purpose). */
   private hpx(tx: number, ty: number): number {
     const w = this.state.w;
@@ -193,9 +225,8 @@ export class Renderer {
   /** Tile base (no height): used to convert screen → tile. */
   private baseScreen(tx: number, ty: number): RPoint {
     const z = this.camera.zoom;
-    const x = tx + 0.5 - this.camera.x;
-    const y = ty + 0.5 - this.camera.y;
-    return { x: this.cx + (x - y) * HW * z, y: this.cy + (x + y) * HH * z, };
+    const d = this.turn(tx + 0.5 - this.camera.x, ty + 0.5 - this.camera.y);
+    return { x: this.cx + (d.x - d.y) * HW * z, y: this.cy + (d.x + d.y) * HH * z };
   }
 
   private tileScreen(tx: number, ty: number): RPoint {
@@ -206,9 +237,8 @@ export class Renderer {
 
   private worldScreen(x: number, y: number): RPoint {
     const z = this.camera.zoom;
-    const dx = x - this.camera.x;
-    const dy = y - this.camera.y;
-    return { x: this.cx + (dx - dy) * HW * z, y: this.cy + (dx + dy) * HH * z - this.hpxAt(x, y) };
+    const d = this.turn(x - this.camera.x, y - this.camera.y);
+    return { x: this.cx + (d.x - d.y) * HW * z, y: this.cy + (d.x + d.y) * HH * z - this.hpxAt(x, y) };
   }
 
   /** Converts screen coordinates (CSS px) to a tile, taking the relief into account. */
@@ -217,9 +247,10 @@ export class Renderer {
     const pick = (lift: number): { x: number; y: number } => {
       const u = (px - this.cx) / (HW * z);
       const v = (py + lift - this.cy) / (HH * z);
+      const d = this.unturn((u + v) / 2, (v - u) / 2);
       return {
-        x: Math.floor(this.camera.x + (u + v) / 2),
-        y: Math.floor(this.camera.y + (v - u) / 2),
+        x: Math.floor(this.camera.x + d.x),
+        y: Math.floor(this.camera.y + d.y),
       };
     };
     // The tile is drawn shifted up by its own height. We guess without height
@@ -293,7 +324,8 @@ export class Renderer {
     const flat = (px: number, py: number): RPoint => {
       const u = (px - this.cx) / (HW * z);
       const v = (py - this.cy) / (HH * z);
-      return { x: this.camera.x + (u + v) / 2, y: this.camera.y + (v - u) / 2 };
+      const d = this.unturn((u + v) / 2, (v - u) / 2);
+      return { x: this.camera.x + d.x, y: this.camera.y + d.y };
     };
     const corners: RPoint[] = [flat(0, 0), flat(cw, 0), flat(0, ch), flat(cw, ch)];
     const pad = 3 + Math.ceil((RELIEF * z) / (HH * z)) + Math.ceil((RELIEF * z) / (HW * z));
@@ -354,6 +386,7 @@ export class Renderer {
           hw: HW,
           hh: HH,
           time: this.time,
+          rot: this.rot,
         });
         g.drawImage(this.terrain.canvas, 0, 0, cw, ch);
         usedGL = true;
@@ -371,11 +404,24 @@ export class Renderer {
     const iy0 = Math.floor(minY);
     const iy1 = Math.ceil(maxY);
     const hCache = new Map<number, number>();
-    for (let d = ix0 + iy0; d <= ix1 + iy1; d++) {
-      const xa = Math.max(ix0, d - iy1);
-      const xb = Math.min(ix1, d - iy0);
-      for (let tx = xa; tx <= xb; tx++) {
-        this.drawTerrainTile(tx, d - tx, hCache);
+    // Rotated bounds: the painter order follows the turned view.
+    const rA = this.turn(ix0, iy0);
+    const rB = this.turn(ix1, iy0);
+    const rC = this.turn(ix1, iy1);
+    const rD = this.turn(ix0, iy1);
+    const rminX = Math.min(rA.x, rB.x, rC.x, rD.x);
+    const rmaxX = Math.max(rA.x, rB.x, rC.x, rD.x);
+    const rminY = Math.min(rA.y, rB.y, rC.y, rD.y);
+    const rmaxY = Math.max(rA.y, rB.y, rC.y, rD.y);
+    for (let d = rminX + rminY; d <= rmaxX + rmaxY; d++) {
+      const xa = Math.max(rminX, d - rmaxY);
+      const xb = Math.min(rmaxX, d - rminY);
+      for (let rx = xa; rx <= xb; rx++) {
+        const w0 = this.unturn(rx, d - rx);
+        const tx = Math.round(w0.x);
+        const ty = Math.round(w0.y);
+        if (tx < ix0 || tx > ix1 || ty < iy0 || ty > iy1) continue;
+        this.drawTerrainTile(tx, ty, hCache);
       }
     }
 
@@ -464,13 +510,13 @@ export class Renderer {
       const def = NODES[n.type];
       if (!def) continue;
       const seed = hashTile(n.x, n.y, 11);
-      list.push({ d: n.x + n.y + 0.9, f: () => this.drawNode(n.x, n.y, n.type, n.gone, seed) });
+      list.push({ d: this.depthAt(n.x, n.y) + 0.9, f: () => this.drawNode(n.x, n.y, n.type, n.gone, seed) });
     }
 
     for (const s of this.state.structures.values()) {
       const p = this.tileScreen(s.x, s.y);
       if (p.x < -margin || p.x > cw + margin || p.y < -margin || p.y > ch + margin) continue;
-      list.push({ d: s.x + s.y + 0.8, f: () => this.drawStructure(s.kind, s.x, s.y, s.id, 1) });
+      list.push({ d: this.depthAt(s.x, s.y) + 0.8, f: () => this.drawStructure(s.kind, s.x, s.y, s.id, 1) });
     }
 
     for (const player of this.state.players.values()) {
@@ -490,7 +536,7 @@ export class Renderer {
       const act = player.act;
       const node = act && act.kind === 'gather' ? this.state.nodes.get(act.nodeId) ?? null : null;
       list.push({
-        d: pos.x + pos.y + 0.6,
+        d: this.depthAt(pos.x, pos.y) + 0.6,
         f: () => this.drawPlayer(player, pos.x, pos.y, isYou, phase, act, node),
       });
     }
@@ -499,7 +545,7 @@ export class Renderer {
     if (this.ghost) {
       const gp = this.tileScreen(this.ghost.x, this.ghost.y);
       list.push({
-        d: this.ghost.x + this.ghost.y + 0.95,
+        d: this.depthAt(this.ghost.x, this.ghost.y) + 0.95,
         f: () => {
           g.save();
           g.globalAlpha = 0.55;
@@ -1448,8 +1494,9 @@ export class Renderer {
     }
 
     // Screen direction: (x − y) goes right, (x + y) comes toward the camera.
-    const fx = player.dx - player.dy;
-    const fd = player.dx + player.dy;
+    const look = this.turn(player.dx, player.dy);
+    const fx = look.x - look.y;
+    const fd = look.x + look.y;
     const side = Math.max(-1, Math.min(1, fx * 1.2));
     const face = Math.max(0, Math.min(1, (fd + 0.9) / 1.8));
 

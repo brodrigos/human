@@ -2,7 +2,7 @@
 
 Co-op top-down sandbox: one shared map, a few friends, and almost nothing in your hands. The server owns the world; everyone plays in the same persistent room, gathers resources, crafts tools, builds a base, and digs the ground looking for ore.
 
-Work in progress (v0.1.3). The first phase goes up to copper.
+Work in progress (v0.1.4). The first phase goes up to copper.
 
 ![player digging near coal seams](docs/captura.png)
 
@@ -10,8 +10,10 @@ Work in progress (v0.1.3). The first phase goes up to copper.
 
 - **Endless map**: the world grows as you explore. Each side gains a new band when someone gets close to the edge.
 - **Islands and sea**: deep ocean separates the lands. You can only reach the islands by boat; on foot the water blocks you.
-- **Very tall hills** with rock walls, already made with caves inside them in mind.
-- World generated with continuous relief, coast, forest, hills and rock.
+- **Biomes**: open plains, forests, deserts and mountain ranges. Each region is large and has its own ground color and resources.
+- **Mountain ranges** with rock walls, snow peaks and very high ground, already made with caves inside them in mind.
+- **Turn the map view** by 90° with `Q` or the **Rotate** button. The world does not change; only the view turns.
+- World generated with continuous relief, coast, plains, forests, deserts, hills and rock.
 - Several players in the same room, with an invite link, chat and a world saved on disk.
 - Resource gathering with animation, tools and work time.
 - Crafting chain: rope, stone hatchet, pickaxe, plank, brick, charcoal, copper bar, wire, hammer and boat.
@@ -109,6 +111,7 @@ When the game opens, type a name and a room. Use the **Copy invite** button to s
 | `R` | Fill mode |
 | `P` | Plant mode |
 | `V` | Get in or out of the boat |
+| `Q` | Turn the map view 90° |
 | `Enter` | Chat |
 | `Esc` | Close panel or cancel |
 | `H` | Help |
@@ -117,7 +120,7 @@ When the game opens, type a name and a room. Use the **Copy invite** button to s
 
 - Tap the ground to walk there, or tap a resource to gather it.
 - Drag to pan the camera and pinch to zoom.
-- The **Craft**, **Build**, **Dig**, **Plant**, **Boat**, **Chat** and **?** buttons are on screen.
+- The **Craft**, **Build**, **Dig**, **Plant**, **Boat**, **Rotate**, **Chat** and **?** buttons are on screen.
 
 ### Digging and finding ore
 
@@ -181,6 +184,7 @@ The server has the last word: the client only asks for actions and draws the sta
 
 ## Versions
 
+- **v0.1.4** — biomes (plains, forests, deserts and snow-capped mountain ranges) and a 90° map view rotation with `Q` or the **Rotate** button.
 - **v0.1.3** — the whole game interface is now in English (HUD, panels, help, item names, chat messages and README).
 - **v0.1.2** — endless map that grows as you explore, islands you can only reach by boat, and much taller hills.
 - **v0.1.1** — trees do not grow back and give 3 saplings; stone and ore do not come back; plant saplings on the ground.

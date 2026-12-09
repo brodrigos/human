@@ -4,7 +4,16 @@
  * renderer: slope, hill shadow and water become continuous.
  */
 import { HEIGHT_PX, SEA_LEVEL } from '../shared/constants.ts';
-import { TILE_FOREST, TILE_GRASS, TILE_HILL, TILE_ROCK, TILE_SAND, TILE_WATER } from '../shared/types.ts';
+import {
+  TILE_DESERT,
+  TILE_FOREST,
+  TILE_GRASS,
+  TILE_HILL,
+  TILE_ROCK,
+  TILE_SAND,
+  TILE_SNOW,
+  TILE_WATER,
+} from '../shared/types.ts';
 
 const H_MIN = 0.12;
 
@@ -44,10 +53,22 @@ const PALETTE: Record<number, [number, number, number][]> = {
     [141, 154, 94],
   ],
   [TILE_ROCK]: [
-    [138, 134, 122],
-    [149, 145, 132],
-    [128, 124, 112],
-    [157, 153, 140],
+    [104, 104, 102],
+    [121, 121, 118],
+    [91, 91, 89],
+    [133, 133, 129],
+  ],
+  [TILE_DESERT]: [
+    [201, 168, 119],
+    [210, 177, 132],
+    [191, 158, 110],
+    [218, 185, 140],
+  ],
+  [TILE_SNOW]: [
+    [232, 238, 240],
+    [242, 247, 248],
+    [221, 229, 232],
+    [248, 251, 252],
   ],
 };
 
@@ -102,6 +123,7 @@ uniform float uHMin;
 uniform float uPix;         // pixel scale (dpr)
 uniform float uDebug;
 uniform float uSteps;
+uniform int uRot;           // view rotation in 90° steps
 
 out vec4 outCol;
 
@@ -109,6 +131,14 @@ const vec2 SUN = vec2(-0.72, -0.66);
 const float SUN_TAN = 0.55; // sun angle: long shadow
 
 vec2 toUv(vec2 p) { return p / uWorld; }
+
+/** Inverse of the view rotation: screen space back to world space. */
+vec2 unturn(vec2 r) {
+  if (uRot == 1) return vec2(r.y, -r.x);
+  if (uRot == 2) return -r;
+  if (uRot == 3) return vec2(-r.y, r.x);
+  return r;
+}
 
 float h21(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
@@ -182,7 +212,8 @@ void main() {
   float hpx = 0.0;
   for (int i = 0; i < 4; i++) {
     float v = (py + hpx) / (uTile.y * uZoom);
-    p = uCam + vec2((u + v) * 0.5, (v - u) * 0.5);
+    // The map view can be turned: the screen offset goes back to world space.
+    p = uCam + unturn(vec2((u + v) * 0.5, (v - u) * 0.5));
     s = surf(p);
     d = coast(p);
     // land follows the bed; water stays flat at sea level
@@ -223,10 +254,10 @@ void main() {
   vec3 land = s.rgb;
   float ex = bed(p + vec2(1.0, 0.0)) - bed(p - vec2(1.0, 0.0));
   float ey = bed(p + vec2(0.0, 1.0)) - bed(p - vec2(0.0, 1.0));
-  vec3 n = normalize(vec3(-ex * 7.0, -ey * 7.0, 1.0));
+  vec3 n = normalize(vec3(-ex * 11.0, -ey * 11.0, 1.0));
   vec3 l = normalize(vec3(SUN * 0.85, 0.62));
   float diff = max(dot(n, l), 0.0);
-  float lit = 0.52 + 0.62 * diff * mix(0.76, 1.0, sunShadow(p, e));
+  float lit = 0.46 + 0.7 * diff * mix(0.7, 1.0, sunShadow(p, e));
   // high slopes get a drier, lighter tone
   lit *= 1.0 + (e - 0.5) * 0.2;
   // soft occlusion in pits: the terrain gains volume where it sinks
@@ -473,6 +504,7 @@ export class TerrainGL {
       'uPix',
       'uDebug',
       'uSteps',
+      'uRot',
     ]) {
       this.uni[name] = gl.getUniformLocation(prog, name);
     }
@@ -554,9 +586,17 @@ export class TerrainGL {
     }
     const px = new Uint8Array(w * h * 4);
     for (let i = 0; i < w * h; i++) {
-      px[i * 4] = smooth[i * 3];
-      px[i * 4 + 1] = smooth[i * 3 + 1];
-      px[i * 4 + 2] = smooth[i * 3 + 2];
+      // Rock cliffs: height bands and per-tile tone. The smoothing above turns
+      // bare rock into one gray mass; these bands read as stone strata.
+      let k = 1;
+      if (tiles[i] === TILE_ROCK || tiles[i] === TILE_SNOW) {
+        const band = 0.84 + 0.16 * Math.abs(Math.sin((heights[i] ?? 0) * 84));
+        const grain = 0.9 + hash(i % w, Math.floor(i / w), 17) * 0.2;
+        k = band * grain;
+      }
+      px[i * 4] = Math.min(255, smooth[i * 3] * k);
+      px[i * 4 + 1] = Math.min(255, smooth[i * 3 + 1] * k);
+      px[i * 4 + 2] = Math.min(255, smooth[i * 3 + 2] * k);
       px[i * 4 + 3] = tiles[i] === TILE_WATER ? 255 : 0;
     }
     gl.bindTexture(gl.TEXTURE_2D, this.cTex);
@@ -585,6 +625,7 @@ export class TerrainGL {
     hw: number;
     hh: number;
     time: number;
+    rot: number;
   }): void {
     const gl = this.gl;
     const prog = this.prog;
@@ -620,6 +661,7 @@ export class TerrainGL {
     gl.uniform1f(this.uni.uPix, dpr);
     gl.uniform1f(this.uni.uDebug, this.debug);
     gl.uniform1f(this.uni.uSteps, TerrainGL.STEPS[this.quality] ?? 6);
+    gl.uniform1i(this.uni.uRot, o.rot ?? 0);
 
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }

@@ -3,16 +3,18 @@
  *  one with no seam, because both use the same math.
  *
  *  The world is a deep ocean with continents, islands cut off by water (you can
- *  only reach them by boat) and very high hills with cliff walls, for the caves
- *  of the future.
+ *  only reach them by boat), broad mountain ranges with cliff walls and snow
+ *  peaks, and climate regions: plains, forests and deserts.
  */
 import { MAP_H, MAP_W, MAX_CUT, SEA_LEVEL, digHeight } from './constants.ts';
 import {
+  TILE_DESERT,
   TILE_FOREST,
   TILE_GRASS,
   TILE_HILL,
   TILE_ROCK,
   TILE_SAND,
+  TILE_SNOW,
   TILE_WATER,
 } from './types.ts';
 
@@ -107,16 +109,21 @@ export function elevation(seed: number, x: number, y: number, sx: number, sy: nu
   const cont = smoothstep(0.485, 0.55, fbm(seed + 101, x * 0.008, y * 0.008, 5));
   const isl = smoothstep(0.55, 0.62, fbm(seed + 307, x * 0.023, y * 0.023, 4)) * (1 - cont);
   const mass = Math.max(cont, isl, home);
-  // Mountain range: ridged noise with a mountain-region mask.
-  const ridge = Math.pow(1 - Math.abs(fbm(seed + 311, x * 0.04, y * 0.04, 4) * 2 - 1), 2);
-  const mtnMask = smoothstep(0.49, 0.58, fbm(seed + 577, x * 0.016, y * 0.016, 3));
+  // Mountain range: broad ridged noise with a mountain-region mask. The ridges
+  // are wide, not one tile, so a range runs for many tiles.
+  const ridge = Math.pow(1 - Math.abs(fbm(seed + 311, x * 0.018, y * 0.018, 5) * 2 - 1), 2);
+  const mtnMask = smoothstep(0.47, 0.58, fbm(seed + 577, x * 0.014, y * 0.014, 3));
   const detail = fbm(seed + 1201, x * 0.085, y * 0.085, 3) - 0.5;
   const mountain = ridge * mtnMask * mass;
+  // Varied crests: without this the top of a range is one flat plateau.
+  const crest = (fbm(seed + 1601, x * 0.05, y * 0.05, 4) - 0.5) * 0.2 * mountain;
+  // Rocky roughness: the mountain top is not one smooth dome.
+  const rough = (fbm(seed + 1709, x * 0.19, y * 0.19, 2) - 0.5) * 0.1 * mountain;
   // The core of the range climbs in a short step: the flank becomes a cliff.
   // It only applies inland — on the beach the mountain would lift the sea.
-  const inland = smoothstep(0.78, 0.95, mass);
-  const wall = smoothstep(0.52, 0.7, mountain);
-  let e = mass * 0.4 + (mountain * 0.16 + wall * 0.4) * inland + detail * 0.05;
+  const inland = smoothstep(0.7, 0.9, mass);
+  const wall = smoothstep(0.55, 0.82, mountain);
+  let e = mass * 0.42 + (mountain * 0.24 + wall * 0.26) * inland + (crest + rough) * inland + detail * 0.05;
   // Deep sea: far from any land mass, the ground drops a lot.
   e -= (1 - mass) * 0.34;
   // Spawn clearing: flat and above the sea, with no mountain on top.
@@ -193,14 +200,20 @@ export function generateWorld(
       const gy = oy + y;
       const e = H(x, y);
       heights[i] = e;
-      const m = fbm(seed + 977, gx * 0.085, gy * 0.085, 4);
+      // Climate: wide, low-frequency fields. Hot and dry gives desert;
+      // wet gives forest; the rest is open plain.
+      const moist = fbm(seed + 821, gx * 0.011, gy * 0.011, 4);
+      const heat = fbm(seed + 907, gx * 0.0055, gy * 0.0055, 3);
+      const dry = smoothstep(0.5, 0.62, heat) * (1 - smoothstep(0.4, 0.52, moist));
       const coast = wet(x + 1, y) || wet(x - 1, y) || wet(x, y + 1) || wet(x, y - 1);
       let t: number;
       if (e < SEA_LEVEL) t = TILE_WATER;
       else if (e < SEA_LEVEL + 0.032 || coast) t = TILE_SAND;
-      else if (e > 0.92) t = TILE_ROCK;
-      else if (e > 0.6) t = TILE_HILL;
-      else t = m > 0.55 ? TILE_FOREST : TILE_GRASS;
+      else if (e > 0.945) t = TILE_SNOW;
+      else if (e > 0.7) t = TILE_ROCK;
+      else if (e > 0.56) t = TILE_HILL;
+      else if (dry > 0.55) t = TILE_DESERT;
+      else t = moist > 0.55 ? TILE_FOREST : TILE_GRASS;
       tiles[i] = t;
       if (t === TILE_WATER) continue;
 
@@ -221,15 +234,20 @@ export function generateWorld(
           // gets no resource, so nothing appears floating.
           const inlandWater =
             wet(x + 2, y) || wet(x - 2, y) || wet(x, y + 2) || wet(x, y - 2);
-          if (inlandWater && roll < 0.09) type = 'clay';
-          else if (roll < 0.012) type = 'stone';
-          else if (roll < 0.05) type = 'stick';
-          else if (roll < 0.08) type = 'fiber';
-          else if (roll < 0.09) type = 'tree';
+          if (inlandWater && roll < 0.08) type = 'clay';
+          else if (roll < 0.011) type = 'stone';
+          else if (roll < 0.045) type = 'stick';
+          else if (roll < 0.085) type = 'fiber';
+          else if (roll < 0.1) type = 'tree';
         } else if (t === TILE_FOREST) {
-          if (roll < 0.16) type = 'tree';
-          else if (roll < 0.19) type = 'stick';
-          else if (roll < 0.205) type = 'fiber';
+          if (roll < 0.2) type = 'tree';
+          else if (roll < 0.23) type = 'stick';
+          else if (roll < 0.245) type = 'fiber';
+        } else if (t === TILE_DESERT) {
+          // Dry ground: stone and dry sticks, never trees or clay.
+          if (roll < 0.035) type = 'stone';
+          else if (roll < 0.045) type = 'stick';
+          else if (roll < 0.05) type = 'coal';
         } else if (t === TILE_HILL) {
           if (roll < 0.05) type = 'tree';
           else if (roll < 0.1) type = 'stone';

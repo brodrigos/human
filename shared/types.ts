@@ -8,8 +8,10 @@ export const TILE_GRASS = 2;
 export const TILE_FOREST = 3;
 export const TILE_ROCK = 4;
 export const TILE_HILL = 5;
+export const TILE_DESERT = 6;
+export const TILE_SNOW = 7;
 
-export const TILE_NAMES = ['Water', 'Sand', 'Field', 'Forest', 'Rock', 'Hill'];
+export const TILE_NAMES = ['Water', 'Sand', 'Field', 'Forest', 'Rock', 'Hill', 'Desert', 'Snow'];
 
 export interface NodeInfo {
   id: number;
