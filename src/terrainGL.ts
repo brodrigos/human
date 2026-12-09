@@ -650,6 +650,8 @@ export class TerrainGL {
       }
       ms = next;
     }
+    // A dirt pile is bare on its own tile only, with a tight edge.
+    for (let i = 0; i < w * h; i++) if ((world.cuts?.[i] ?? 0) < 0) ms[i] = 255;
     gl.bindTexture(gl.TEXTURE_2D, this.mTex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, w, h, 0, gl.RED, gl.UNSIGNED_BYTE, ms);
 

@@ -26,11 +26,15 @@ export const DIG_STEP = 0.07;
 export const DIG_STEP_DEEP = 0.045;
 /** Maximum cuts on the same tile. */
 export const MAX_CUT = 10;
+/** Maximum dirt layers piled above the original ground (negative cuts). */
+export const MAX_MOUND = 2;
 
-/** How much the ground drops with `cuts` cuts (0 = original ground). */
+/** How much the ground drops with `cuts` cuts (0 = original ground, < 0 = a dirt pile). */
 export function digDepth(cuts: number): number {
-  const c = Math.max(0, Math.min(MAX_CUT, Math.floor(cuts)));
-  return Math.min(c, 3) * DIG_STEP + Math.max(0, c - 3) * DIG_STEP_DEEP;
+  const c = Math.floor(cuts);
+  if (c < 0) return Math.max(c, -MAX_MOUND) * DIG_STEP;
+  const k = Math.min(c, MAX_CUT);
+  return Math.min(k, 3) * DIG_STEP + Math.max(0, k - 3) * DIG_STEP_DEEP;
 }
 
 /** Ground height after `cuts` cuts. */

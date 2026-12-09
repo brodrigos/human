@@ -98,7 +98,7 @@ class Game implements GameRef {
     this.renderer.ghost = null;
     this.ui.applyPlacement();
     if (next === 'dig') this.toast('Dig mode: tap the ground near you.', 'info');
-    else if (next === 'fill') this.toast('Fill mode: tap a hole. Uses 1 soil.', 'info');
+    else if (next === 'fill') this.toast('Fill mode: tap a hole or the grass. Uses 1 soil.', 'info');
     else if (next === 'plant') this.toast('Plant mode: tap open ground. Uses 1 sapling.', 'info');
   }
 

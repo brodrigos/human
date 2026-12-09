@@ -201,7 +201,7 @@ export class UI {
     this.buildHint.classList.toggle('hidden', !def && !dig);
     if (def) this.buildHintText.textContent = `Placing ${def.name} — click the map`;
     else if (dig === 'dig') this.buildHintText.textContent = 'Digging — tap the ground near you';
-    else if (dig === 'fill') this.buildHintText.textContent = 'Filling — tap a hole (1 soil per cut)';
+    else if (dig === 'fill') this.buildHintText.textContent = 'Filling — tap a hole, or the grass to pile soil (1 soil per layer)';
     else if (dig === 'plant') this.buildHintText.textContent = 'Planting — tap open ground (1 sapling per tree)';
   }
 
@@ -521,7 +521,7 @@ export class UI {
       h(
         'div',
         'row-note',
-        'Cutting a tree gives wood and 3 saplings. It does not grow back: plant a sapling to grow another. Stone and ore do not come back either. Digging lowers the ground and filling gives back one cut.',
+        'Cutting a tree gives wood and 3 saplings. It does not grow back: plant a sapling to grow another. Stone and ore do not come back either. Digging lowers the ground. Filling raises it: a hole goes back up, and the grass gets a pile of dirt.',
       ),
     );
     const terrain = h('div', 'btn-grid');

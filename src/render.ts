@@ -496,6 +496,7 @@ export class Renderer {
         for (let tx = cx0; tx <= cx1; tx++) {
           const cut = this.state.cuts[ty * this.state.w + tx] ?? 0;
           if (cut > 0) this.drawPit(tx, ty, cut);
+          else if (cut < 0) this.drawMound(tx, ty, cut);
         }
       }
     }
@@ -1427,6 +1428,93 @@ export class Renderer {
       this.isoCube(p.x, p.y, 14 * z, 12 * z, '#8b887c');
     }
     g.restore();
+  }
+
+  /**
+   * Dirt pile: soil dropped on open grass. It is a small block of earth that
+   * sits on the lawn, not a change in the ground mesh.
+   */
+  private drawMound(tx: number, ty: number, cut: number): void {
+    const g = this.g;
+    const z = this.camera.zoom;
+    const fw = HW * z;
+    const fh = HH * z;
+    const mid = this.tileScreen(tx, ty);
+    const h = (4 + Math.min(2, -cut) * 4) * z;
+    const inset = 0.08;
+    const corner = (x: number, y: number): RPoint => {
+      const p = this.cornerScreen(x, y);
+      return { x: p.x + (mid.x - p.x) * inset, y: p.y + (mid.y - p.y) * inset };
+    };
+    const a = corner(tx, ty);
+    const b = corner(tx + 1, ty);
+    const c = corner(tx + 1, ty + 1);
+    const d = corner(tx, ty + 1);
+    const up = (p: RPoint): RPoint => ({ x: p.x, y: p.y - h });
+    const ap = up(a);
+    const bp = up(b);
+    const cp = up(c);
+    const dp = up(d);
+
+    // A soft shadow at the foot, so the pile sits on the grass.
+    g.save();
+    g.shadowColor = 'rgba(28,40,22,0.26)';
+    g.shadowBlur = 3 * z;
+    g.fillStyle = '#6b4f33';
+    g.beginPath();
+    g.moveTo(a.x, a.y);
+    g.lineTo(b.x, b.y);
+    g.lineTo(c.x, c.y);
+    g.lineTo(d.x, d.y);
+    g.closePath();
+    g.fill();
+    g.restore();
+
+    // The two faces that look at the camera.
+    g.fillStyle = '#7a5a39';
+    g.beginPath();
+    g.moveTo(bp.x, bp.y);
+    g.lineTo(cp.x, cp.y);
+    g.lineTo(c.x, c.y);
+    g.lineTo(b.x, b.y);
+    g.closePath();
+    g.fill();
+    g.fillStyle = '#63472c';
+    g.beginPath();
+    g.moveTo(cp.x, cp.y);
+    g.lineTo(dp.x, dp.y);
+    g.lineTo(d.x, d.y);
+    g.lineTo(c.x, c.y);
+    g.closePath();
+    g.fill();
+
+    // Top: loose soil, a little lighter, with crumbs.
+    g.fillStyle = '#9d7d54';
+    g.beginPath();
+    g.moveTo(ap.x, ap.y);
+    g.lineTo(bp.x, bp.y);
+    g.lineTo(cp.x, cp.y);
+    g.lineTo(dp.x, dp.y);
+    g.closePath();
+    g.fill();
+    g.fillStyle = 'rgba(186,152,110,0.5)';
+    for (let s = 0; s < 5; s++) {
+      const r1 = hashTile(tx, ty, 910 + s);
+      const r2 = hashTile(tx, ty, 930 + s);
+      const px = mid.x + (r1 - 0.5) * fw * 0.9;
+      const py = mid.y - h + (r2 - 0.5) * fh * 0.7;
+      const ss = (0.7 + r1) * z;
+      g.fillRect(px, py, ss, ss);
+    }
+    // A few crumbs on the grass at the foot.
+    for (let s = 0; s < 3; s++) {
+      const r = hashTile(tx, ty, 950 + s);
+      const px = mid.x + (r - 0.5) * fw * 1.5;
+      const py = mid.y + fh * (0.35 + r * 0.3);
+      g.fillStyle = `rgba(120,92,58,${(0.3 + r * 0.2).toFixed(3)})`;
+      const ss = (0.8 + r) * z;
+      g.fillRect(px, py, ss, ss);
+    }
   }
 
   /**

@@ -23,6 +23,7 @@ import {
   digHeight,
   INTERACT_RANGE,
   MAX_CUT,
+  MAX_MOUND,
   PLAYER_COLORS,
   PLAYER_SPEED,
   SEA_LEVEL,
@@ -304,10 +305,11 @@ export class Room {
       // Dug ground: the same cut math rebuilds height and pit.
       for (const [i, c] of saved.cuts ?? []) {
         if (!Number.isInteger(i) || i < 0 || i >= this.cuts.length) continue;
-        const cut = Math.max(0, Math.min(MAX_CUT, Math.floor(c)));
+        const cut = Math.max(-MAX_MOUND, Math.min(MAX_CUT, Math.floor(c)));
         if (!cut) continue;
         this.cuts[i] = cut;
-        this.world.heights[i] = digHeight(this.baseHeights[i], cut);
+        // A dirt pile sits on the ground; it does not lift the mesh.
+        this.world.heights[i] = cut < 0 ? this.baseHeights[i] : digHeight(this.baseHeights[i], cut);
       }
       for (const i of saved.veins ?? []) {
         const v = this.buried.get(i);
@@ -392,7 +394,7 @@ export class Room {
     }
     this.savedPlayers = players;
     const cuts: [number, number][] = [];
-    for (let i = 0; i < this.cuts.length; i++) if (this.cuts[i] > 0) cuts.push([i, this.cuts[i]]);
+    for (let i = 0; i < this.cuts.length; i++) if (this.cuts[i] !== 0) cuts.push([i, this.cuts[i]]);
     const veins: number[] = [];
     for (const [i, v] of this.buried) if (v.taken) veins.push(i);
     const planted: { id: number; x: number; y: number }[] = [];
@@ -977,8 +979,8 @@ export class Room {
     }
     const cut = this.cuts[i];
     if (fill) {
-      if (cut <= 0) {
-        this.toast(p, 'This ground is already at its original level.', 'bad');
+      if (cut <= -MAX_MOUND) {
+        this.toast(p, 'The dirt pile is as high as it can go.', 'bad');
         return;
       }
       if ((p.inv.soil ?? 0) <= 0) {
@@ -1098,6 +1100,17 @@ export class Room {
     const i = y * this.world.w + x;
     const cut = this.cuts[i];
     if (cut >= MAX_CUT) return;
+    // A dirt pile comes off first: one layer up, and the soil goes back.
+    if (cut < 0) {
+      const next = cut + 1;
+      this.cuts[i] = next;
+      this.world.heights[i] = next < 0 ? this.baseHeights[i] : digHeight(this.baseHeights[i], next);
+      this.addItem(p, 'soil', 1);
+      this.toast(p, '+1 Soil', 'good');
+      this.dirtyTerrain.add(i);
+      this.refreshWalk(x, y);
+      return;
+    }
     const tile = this.world.tiles[i];
     const vein = this.buried.get(i);
     const hitVein = !!vein && !vein.taken && cut + 1 === vein.depth;
@@ -1154,17 +1167,22 @@ export class Room {
     return best;
   }
 
-  /** Gives back one layer of soil: the ground rises to its original level. */
+  /** Gives back one layer of soil: a hole rises, and grass gets a dirt pile. */
   private applyFill(p: SP, x: number, y: number): void {
     const i = y * this.world.w + x;
     const cut = this.cuts[i];
-    if (cut <= 0) return;
-    this.cuts[i] = cut - 1;
-    this.world.heights[i] = digHeight(this.baseHeights[i], cut - 1);
-    if (cut - 1 === 0) this.world.tiles[i] = this.baseTiles[i];
+    if (cut <= -MAX_MOUND) return;
+    const next = cut - 1;
+    this.cuts[i] = next;
+    this.world.heights[i] = next < 0 ? this.baseHeights[i] : digHeight(this.baseHeights[i], next);
+    if (next === 0) this.world.tiles[i] = this.baseTiles[i];
     this.dirtyTerrain.add(i);
     this.refreshWalk(x, y);
-    this.toast(p, cut - 1 === 0 ? 'Ground filled.' : 'One more layer of soil.', 'good');
+    this.toast(
+      p,
+      next === 0 ? 'Ground filled.' : next < 0 ? 'Dirt block placed.' : 'One more layer of soil.',
+      'good',
+    );
   }
 
   craft(p: SP, recipeId: string): void {
@@ -1368,9 +1386,9 @@ export class Room {
       buried.set((y + addT) * nw + (x + addL), v);
     }
     this.buried = buried;
-    // Open pits and veins stay open on the new ground.
+    // Open pits, dirt piles and veins stay on the new ground.
     for (let i = 0; i < cuts.length; i++) {
-      if (cuts[i] <= 0) continue;
+      if (cuts[i] === 0) continue;
       this.world.heights[i] = digHeight(this.baseHeights[i], cuts[i]);
       if (buried.get(i)?.taken) this.world.tiles[i] = TILE_ROCK;
     }
