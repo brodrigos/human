@@ -111,6 +111,7 @@ uniform sampler2D uH;      // height per tile (R16F)
 uniform sampler2D uC;      // base tile color
 uniform sampler2D uD;      // signed distance to the coast (R16F, in tiles)
 uniform sampler2D uM;      // dug ground (R8: 255 = pit)
+uniform sampler2D uP;      // ground changed by a heap or a hole (R8)
 uniform vec2 uWorld;       // map width, height in tiles
 uniform vec2 uCam;         // camera in tiles
 uniform vec2 uCenter;      // screen center in canvas pixels
@@ -257,14 +258,20 @@ void main() {
   float ey = bed(p + vec2(0.0, 1.0)) - bed(p - vec2(0.0, 1.0));
   vec3 n = normalize(vec3(-ex * 11.0, -ey * 11.0, 1.0));
   vec3 l = normalize(vec3(SUN * 0.85, 0.62));
-  float diff = max(dot(n, l), 0.0);
+  // The ground under a heap rises, and the ground around a hole falls. Those
+  // slopes are not lawn: the sun catching them drew a bright green halo
+  // around every heap and every hole. Keep the light of those tiles flat.
+  float heap = texture(uP, clamp(toUv(p), vec2(0.0), vec2(1.0))).r;
+  float heapM = smoothstep(0.15, 0.85, heap);
+  vec3 nFlat = normalize(vec3(-ex, -ey, 1.0));
+  float diff = max(dot(mix(n, nFlat, heapM), l), 0.0);
   float lit = 0.46 + 0.7 * diff * mix(0.7, 1.0, sunShadow(p, e));
   // high slopes get a drier, lighter tone
-  lit *= 1.0 + (e - 0.5) * 0.2;
+  lit *= 1.0 + (e - 0.5) * 0.2 * (1.0 - heapM);
   // soft occlusion in pits: the terrain gains volume where it sinks
   float avg = (bed(p + vec2(1.0, 0.0)) + bed(p - vec2(1.0, 0.0)) +
                bed(p + vec2(0.0, 1.0)) + bed(p - vec2(0.0, 1.0))) * 0.25;
-  lit *= clamp(1.0 + (e - avg) * 3.0, 0.84, 1.06);
+  lit *= mix(clamp(1.0 + (e - avg) * 3.0, 0.84, 1.06), 1.0, heapM);
   land *= lit;
   // ground grain: grass, packed dirt, gravel
   float grain = vnoise(p * 7.0) * 0.55 + vnoise(p * 19.0) * 0.45;
@@ -421,6 +428,7 @@ export class TerrainGL {
   private cTex: WebGLTexture | null = null;
   private dTex: WebGLTexture | null = null;
   private mTex: WebGLTexture | null = null;
+  private pTex: WebGLTexture | null = null;
   private vao: WebGLVertexArrayObject | null = null;
   private uni: Record<string, WebGLUniformLocation | null> = {};
   private uploadedStamp = -1;
@@ -447,6 +455,7 @@ export class TerrainGL {
       this.cTex = null;
       this.dTex = null;
       this.mTex = null;
+      this.pTex = null;
       this.uni = {};
       this.uploadedStamp = -1;
       this.ok = !!this.gl && this.init();
@@ -503,6 +512,7 @@ export class TerrainGL {
       'uC',
       'uD',
       'uM',
+      'uP',
       'uWorld',
       'uCam',
       'uCenter',
@@ -524,7 +534,14 @@ export class TerrainGL {
     this.cTex = this.makeTex(gl);
     this.dTex = this.makeTex(gl);
     this.mTex = this.makeTex(gl);
-    return this.hTex !== null && this.cTex !== null && this.dTex !== null && this.mTex !== null;
+    this.pTex = this.makeTex(gl);
+    return (
+      this.hTex !== null &&
+      this.cTex !== null &&
+      this.dTex !== null &&
+      this.mTex !== null &&
+      this.pTex !== null
+    );
   }
 
   private makeTex(gl: WebGL2RenderingContext): WebGLTexture | null {
@@ -541,7 +558,7 @@ export class TerrainGL {
   /** Re-uploads the textures when the world changes. */
   upload(world: Upload): void {
     const gl = this.gl;
-    if (!gl || !this.hTex || !this.cTex || !this.dTex || !this.mTex) return;
+    if (!gl || !this.hTex || !this.cTex || !this.dTex || !this.mTex || !this.pTex) return;
     if (this.uploadedStamp === world.stamp) return;
     const { w, h, tiles, heights } = world;
 
@@ -650,10 +667,35 @@ export class TerrainGL {
       }
       ms = next;
     }
-    // A dirt pile is bare on its own tile only, with a tight edge.
-    for (let i = 0; i < w * h; i++) if ((world.cuts?.[i] ?? 0) < 0) ms[i] = 255;
     gl.bindTexture(gl.TEXTURE_2D, this.mTex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, w, h, 0, gl.RED, gl.UNSIGNED_BYTE, ms);
+
+    // Ground moved by a heap or a hole: the shader flattens the light there,
+    // so no green ring frames the soil.
+    let pp = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) pp[i] = (world.cuts?.[i] ?? 0) !== 0 ? 255 : 0;
+    // The ring sits on the tiles around the soil, so the mask reaches them too.
+    // Dilation, not a blur: a blur would thin the mask over the soil itself.
+    {
+      const next = new Uint8Array(w * h);
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          let m = 0;
+          for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+              const nx = x + dx;
+              const ny = y + dy;
+              if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+              if (pp[ny * w + nx] > m) m = pp[ny * w + nx];
+            }
+          }
+          next[y * w + x] = m;
+        }
+      }
+      pp = next;
+    }
+    gl.bindTexture(gl.TEXTURE_2D, this.pTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, w, h, 0, gl.RED, gl.UNSIGNED_BYTE, pp);
 
     this.uploadedStamp = world.stamp;
   }
@@ -695,6 +737,9 @@ export class TerrainGL {
     gl.activeTexture(gl.TEXTURE3);
     gl.bindTexture(gl.TEXTURE_2D, this.mTex);
     gl.uniform1i(this.uni.uM, 3);
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_2D, this.pTex);
+    gl.uniform1i(this.uni.uP, 4);
 
     gl.uniform2f(this.uni.uWorld, o.worldW, o.worldH);
     gl.uniform2f(this.uni.uCam, o.camera.x, o.camera.y);

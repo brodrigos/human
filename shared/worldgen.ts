@@ -97,6 +97,33 @@ function fbm(seed: number, x: number, y: number, octaves = 4): number {
 }
 
 /**
+ * Species field, 0..1: which trees grow in a place. Low values give pine,
+ * high values give an old mixed wood.
+ */
+export function groveAt(seed: number, x: number, y: number): number {
+  // The coordinates move by a second, tighter noise before they reach the
+  // grove field: the edge of a grove wanders, it is not a smooth blob.
+  const wx = x + (fbm(seed + 1411, x * 0.033, y * 0.033, 2) - 0.5) * 9;
+  const wy = y + (fbm(seed + 1511, x * 0.033, y * 0.033, 2) - 0.5) * 9;
+  return fbm(seed + 1301, wx * 0.018, wy * 0.018, 3);
+}
+
+/**
+ * Wood thickness, 0..1: how many trees a place holds. It is a separate field
+ * from the species, so a closed pine wood and a thin mixed wood both exist.
+ * 0 is open ground, 1 is a closed canopy.
+ */
+export function woodAt(seed: number, x: number, y: number): number {
+  // The same warp as the grove field, so the rim of a wood is ragged too.
+  const wx = x + (fbm(seed + 1613, x * 0.041, y * 0.041, 2) - 0.5) * 7;
+  const wy = y + (fbm(seed + 1721, x * 0.041, y * 0.041, 2) - 0.5) * 7;
+  // The smoothstep pushes the middle apart: thin and thick patches are clear
+  // places, not a soft gradient.
+  const d = smoothstep(0.34, 0.66, fbm(seed + 2203, wx * 0.016, wy * 0.016, 4));
+  return d * d;
+}
+
+/**
  * Height (0..1) of a tile from its world coordinates.
  * `sx, sy` is the spawn: near it the terrain is calm, so the first step is
  * simple; far away, continents, islands and mountain ranges apply.
@@ -229,32 +256,54 @@ export function generateWorld(
       let type: string | null = fixed ?? null;
       if (!type) {
         const roll = hash2(seed, gx, gy, 33);
+        // Woodland comes in wide patches: a closed wood and a thin stand are
+        // often only a short walk apart. The thickness field is separate from
+        // the species field, so the density never follows the tree type.
+        const wood = woodAt(seed, gx, gy);
+        const density = Math.sqrt(wood);
+        // The wood thins out as the ground nears the water, so a forest does
+        // not end in a straight line at the beach.
+        let shore = 4;
+        if (t !== TILE_SAND) {
+          for (let d = 1; d <= 3 && shore === 4; d++) {
+            const wetAt = (ax: number, ay: number): boolean =>
+              ax >= -1 && ay >= -1 && ax <= w && ay <= h && wet(ax, ay);
+            if (wetAt(x + d, y) || wetAt(x - d, y) || wetAt(x, y + d) || wetAt(x, y - d)) shore = d;
+          }
+        }
+        const fringe = t === TILE_SAND ? 1 : 0.45 + 0.55 * smoothstep(1, 3, shore);
         if (t === TILE_GRASS) {
-          // Clay sits in the field behind the beach: a sandbar in the open sea
-          // gets no resource, so nothing appears floating.
+          // Clay sits on near-water grass, but only on ground where no tree
+          // grew: the tree roll runs first, so clay never empties the field.
           const inlandWater =
             wet(x + 2, y) || wet(x - 2, y) || wet(x, y + 2) || wet(x, y - 2);
-          if (inlandWater && roll < 0.08) type = 'clay';
-          else if (roll < 0.011) type = 'stone';
+          if (roll < 0.011) type = 'stone';
           else if (roll < 0.045) type = 'stick';
           else if (roll < 0.085) type = 'fiber';
-          else if (roll < 0.1) type = 'tree';
+          else if (roll < 0.085 + 0.33 * wood * fringe) type = 'tree';
+          else if (inlandWater && hash2(seed, gx, gy, 34) < 0.06) type = 'clay';
         } else if (t === TILE_FOREST) {
-          if (roll < 0.2) type = 'tree';
-          else if (roll < 0.23) type = 'stick';
-          else if (roll < 0.245) type = 'fiber';
+          const trees = Math.min(0.56, (0.004 + 0.6 * wood) * fringe);
+          if (roll < trees) type = 'tree';
+          else if (roll < trees + 0.03) type = 'stick';
+          else if (roll < trees + 0.045) type = 'fiber';
         } else if (t === TILE_DESERT) {
           // Dry ground: stone and dry sticks, never trees or clay.
           if (roll < 0.035) type = 'stone';
           else if (roll < 0.045) type = 'stick';
           else if (roll < 0.05) type = 'coal';
         } else if (t === TILE_HILL) {
-          if (roll < 0.05) type = 'tree';
-          else if (roll < 0.1) type = 'stone';
-          else if (roll < 0.115) type = 'coal';
-          else if (roll < 0.125 && e > 0.7) type = 'copper';
-          else if (roll < 0.132 && e > 0.78) type = 'iron';
-          else if (roll < 0.16) type = 'fiber';
+          const trees = Math.min(0.4, (0.005 + 0.34 * wood) * fringe);
+          if (roll < trees) type = 'tree';
+          else if (roll < trees + 0.05) type = 'stone';
+          else if (roll < trees + 0.065) type = 'coal';
+          else if (roll < trees + 0.075 && e > 0.7) type = 'copper';
+          else if (roll < trees + 0.082 && e > 0.78) type = 'iron';
+          else if (roll < trees + 0.11) type = 'fiber';
+        } else if (t === TILE_SAND) {
+          // Palms follow the same patches as the woods, but the shore always
+          // keeps a few.
+          if (roll < 0.035 + 0.09 * density) type = 'tree';
         } else if (t === TILE_ROCK) {
           if (roll < 0.06) type = 'stone';
           else if (roll < 0.1) type = 'coal';

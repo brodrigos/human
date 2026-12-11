@@ -1,6 +1,6 @@
 /** 2.5D renderer: diamonds on the grid, objects with height and long shadows.
  *  The rule is legibility: every important thing has its own silhouette. */
-import { HEIGHT_PX, SEA_LEVEL, TILE_H, TILE_W } from '../shared/constants.ts';
+import { HEIGHT_PX, MOUND_LIFT, SEA_LEVEL, TILE_H, TILE_W } from '../shared/constants.ts';
 import { BUILDS, NODES } from '../shared/data.ts';
 import {
   TILE_DESERT,
@@ -15,9 +15,13 @@ import {
 import type { ClientState } from './state.ts';
 import type { ActInfo, NodeInfo, PlayerInfo } from '../shared/types.ts';
 import { TerrainGL } from './terrainGL.ts';
+import { groveAt, woodAt } from '../shared/worldgen.ts';
 
 const HW = TILE_W / 2;
 const HH = TILE_H / 2;
+/** Sprite canvas of a tree, in CSS px at zoom 1. The tree stands at its foot. */
+const SPR_W = 132;
+const SPR_H = 200;
 
 const GROUND: Record<number, string[]> = {
   [TILE_WATER]: ['#223f4b', '#26464f', '#2a4b54'],
@@ -83,6 +87,25 @@ interface RPoint {
   y: number;
 }
 
+/** What the drawing needs from one tree tile. */
+interface TreeLook {
+  /** 0 oak, 1 birch, 2 pine, 3 palm, 4 bush, 5 tall. */
+  kind: number;
+  /** Own shape of this tree: 3 shapes per species. */
+  variant: number;
+  /** Size class: 0 small .. 3 large. */
+  sizeCls: number;
+  /** Slight lean, from the variant, so a wood is not a row of sticks. */
+  lean: number;
+  /** Thickness of the wood, 0..1. A closed wood grows tall and narrow. */
+  wood: number;
+  /** Thickness rounded to 3 bands: the sprite key. */
+  band: number;
+  /** Width and height multipliers taken from the wood thickness. */
+  wmul: number;
+  hmul: number;
+}
+
 export class Renderer {
   private canvas: HTMLCanvasElement;
   private g: CanvasRenderingContext2D;
@@ -117,6 +140,15 @@ export class Renderer {
   /** Smoothed relief light per tile (avoids 1-tile facets). */
   private lightMap: Float32Array | null = null;
   private shadowMap: Float32Array | null = null;
+  /** Baked tree sprites, shared by every tree of the same look. */
+  private spriteCache = new Map<string, HTMLCanvasElement>();
+  /** Scenery per tile (small plants, logs): built once per world. */
+  private scenery: Uint8Array | null = null;
+  private sceneryVar = new Uint8Array(0);
+  private sceneryStamp = -1;
+  /** Tiles that already hold a resource or a building. */
+  private occupied = new Set<number>();
+  private occupiedRev = -1;
   private shadowSeed = -1;
   private focused = false;
   /** Ground in WebGL. Without WebGL2 it falls back to the 2D per-tile draw. */
@@ -280,10 +312,37 @@ export class Renderer {
     for (let i = 0; i < 5; i++) {
       const lift = this.hpxAt(t.x + 0.5, t.y + 0.5);
       const nt = pick(lift);
-      if (nt.x === t.x && nt.y === t.y) return nt;
+      if (nt.x === t.x && nt.y === t.y) {
+        t = nt;
+        break;
+      }
       t = nt;
     }
-    return t;
+    // A dirt pile stands above its ground, so it is drawn over the flat tile
+    // behind it and the plain fixed point lands there. If the point is on a
+    // pile, the pile wins: it is what the player sees and clicks.
+    const w = this.state.w;
+    const h = this.state.h;
+    const onPile = (tx: number, ty: number): boolean => {
+      const c = this.tileScreen(tx, ty);
+      return Math.abs(px - c.x) / (HW * z) + Math.abs(py - c.y) / (HH * z) <= 1;
+    };
+    let best: { x: number; y: number } | null = null;
+    let bestCut = 0;
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const tx = t.x + dx;
+        const ty = t.y + dy;
+        if (tx < 0 || ty < 0 || tx >= w || ty >= h) continue;
+        const cut = this.state.cuts[ty * w + tx] ?? 0;
+        if (cut >= bestCut) continue;
+        if (onPile(tx, ty)) {
+          best = { x: tx, y: ty };
+          bestCut = cut;
+        }
+      }
+    }
+    return best ?? t;
   }
 
 
@@ -369,9 +428,13 @@ export class Renderer {
       this.lightMap = null;
       this.colorSeed = -1;
       this.shadowSeed = -1;
+      this.spriteCache.clear();
+      this.scenery = null;
+      this.sceneryStamp = -1;
     }
     this.ensureShadows();
     this.ensureColors();
+    this.ensureScenery();
     this.ensureGrid();
     // ---------- terrain (WebGL) ----------
     let usedGL = false;
@@ -496,9 +559,10 @@ export class Renderer {
         for (let tx = cx0; tx <= cx1; tx++) {
           const cut = this.state.cuts[ty * this.state.w + tx] ?? 0;
           if (cut > 0) this.drawPit(tx, ty, cut);
-          else if (cut < 0) this.drawMound(tx, ty, cut);
         }
       }
+      // Dirt piles go over the ground, after the holes.
+      this.drawMounds(cx0, cx1, cy0, cy1);
     }
 
     // ---------- tile highlight ----------
@@ -530,9 +594,14 @@ export class Renderer {
     for (const n of this.state.nodes.values()) {
       const p = this.tileScreen(n.x, n.y);
       if (p.x < -margin || p.x > cw + margin || p.y < -margin || p.y > ch + margin) continue;
+      // A heap of soil covers the tile: a tuft of grass under it would stick
+      // out of the middle of the mound.
+      if (n.type === 'fiber' && (this.state.cuts[n.y * this.state.w + n.x] ?? 0) < 0) continue;
       const def = NODES[n.type];
       if (!def) continue;
-      const seed = hashTile(n.x, n.y, 11);
+      // World coordinates, not grid coordinates: the map grows and the grid
+      // corner moves, but a tree must keep the same species and size.
+      const seed = hashTile(this.state.ox + n.x, this.state.oy + n.y, 11);
       list.push({ d: this.depthAt(n.x, n.y) + 0.9, f: () => this.drawNode(n.x, n.y, n.type, n.gone, seed) });
     }
 
@@ -586,6 +655,30 @@ export class Renderer {
           }
         },
       });
+    }
+
+    // Scenery: small plants and logs fill the floor between the resources.
+    // They sort with the objects, so a tree covers the plant under it.
+    this.ensureOccupied();
+    const sc = this.scenery;
+    if (sc) {
+      const sx0 = Math.max(0, Math.floor(minX));
+      const sx1 = Math.min(this.state.w - 1, Math.ceil(maxX));
+      const sy0 = Math.max(0, Math.floor(minY));
+      const sy1 = Math.min(this.state.h - 1, Math.ceil(maxY));
+      for (let ty = sy0; ty <= sy1; ty++) {
+        for (let tx = sx0; tx <= sx1; tx++) {
+          const i = ty * this.state.w + tx;
+          const kind = sc[i];
+          if (!kind || this.occupied.has(i)) continue;
+          const p = this.tileScreen(tx, ty);
+          if (p.x < -60 || p.x > cw + 60 || p.y < -60 || p.y > ch + 120) continue;
+          list.push({
+            d: this.depthAt(tx, ty) + 0.12,
+            f: () => this.drawScenery(tx, ty, kind, this.sceneryVar[i]),
+          });
+        }
+      }
     }
 
     list.sort((a, b) => a.d - b.d);
@@ -734,6 +827,21 @@ export class Renderer {
     }
     this.lightMap = lsrc;
 
+    // Forest floor: where the wood is thick the ground turns dark and brown,
+    // so a dense wood reads even in the gaps between the trunks.
+    for (let ty = 0; ty < h; ty++) {
+      for (let tx = 0; tx < w; tx++) {
+        const i = ty * w + tx;
+        const t = tiles[i];
+        if (t !== TILE_GRASS && t !== TILE_FOREST && t !== TILE_HILL) continue;
+        const wood = woodAt(this.state.seed, this.state.ox + tx, this.state.oy + ty);
+        if (wood < 0.06) continue;
+        const k = 0.4 * wood;
+        src[i * 3] += (64 - src[i * 3]) * k;
+        src[i * 3 + 1] += (70 - src[i * 3 + 1]) * k;
+        src[i * 3 + 2] += (44 - src[i * 3 + 2]) * k;
+      }
+    }
     const out = new Uint8Array(w * h * 3);
     for (let i = 0; i < w * h; i++) {
       out[i * 3] = Math.max(0, Math.min(255, Math.round(src[i * 3])));
@@ -742,6 +850,93 @@ export class Renderer {
     }
     this.colorMap = out;
     this.colorSeed = this.worldStamp;
+  }
+
+  /**
+   * Scenery per tile: small plants, fallen logs, dry trees, reeds and snow
+   * firs. It is scenery only — the player walks through it and it holds
+   * nothing — so the empty biomes and the forest floor stop looking bare.
+   * Built once per world, in the same pass as the ground colors.
+   */
+  private ensureScenery(): void {
+    if (this.scenery && this.sceneryStamp === this.worldStamp) return;
+    const w = this.state.w;
+    const h = this.state.h;
+    const tiles = this.state.tiles;
+    const hs = this.state.heights;
+    const seed = this.state.seed;
+    const out = new Uint8Array(w * h);
+    const vars = new Uint8Array(w * h);
+    const at = (x: number, y: number): number =>
+      x < 0 || y < 0 || x >= w || y >= h ? TILE_WATER : tiles[y * w + x];
+    for (let ty = 0; ty < h; ty++) {
+      for (let tx = 0; tx < w; tx++) {
+        const i = ty * w + tx;
+        const t = tiles[i];
+        const wx = this.state.ox + tx;
+        const wy = this.state.oy + ty;
+        const r = hashTile(wx, wy, 811);
+        const v = Math.min(2, Math.floor(hashTile(wx, wy, 813) * 3));
+        // Reeds stand on the land just above the water line.
+        const shore =
+          at(tx + 1, ty) === TILE_WATER ||
+          at(tx - 1, ty) === TILE_WATER ||
+          at(tx, ty + 1) === TILE_WATER ||
+          at(tx, ty - 1) === TILE_WATER;
+        if (shore && t !== TILE_ROCK && t !== TILE_SNOW && r < 0.42) {
+          out[i] = 7;
+          vars[i] = v;
+          continue;
+        }
+        if (t === TILE_SNOW) {
+          // Dark firs on the high snow: the white slopes get a tree line.
+          if ((hs[i] ?? 0) > SEA_LEVEL + 0.3 && r < 0.16) {
+            out[i] = 8;
+            vars[i] = v;
+          }
+          continue;
+        }
+        if (t === TILE_ROCK) {
+          // A few firs just under the snow line: the tree line on the ridge.
+          if ((hs[i] ?? 0) > 0.9 && r < 0.04) {
+            out[i] = 8;
+            vars[i] = v;
+          }
+          continue;
+        }
+        if (t === TILE_DESERT) {
+          if (r < 0.14) {
+            out[i] = r < 0.02 ? 5 : r < 0.07 ? 4 : 6;
+            vars[i] = v;
+          }
+          continue;
+        }
+        if (t !== TILE_GRASS && t !== TILE_FOREST && t !== TILE_HILL) continue;
+        // Thick wood: a full understory. Thin wood: a few tufts.
+        const wood = woodAt(seed, wx, wy);
+        if (r > (t === TILE_FOREST ? 0.18 + 0.42 * wood : 0.04 + 0.18 * wood)) continue;
+        const k = hashTile(wx, wy, 821);
+        if (t === TILE_FOREST && wood > 0.5) {
+          out[i] = k < 0.34 ? 0 : k < 0.58 ? 1 : k < 0.9 ? 2 : 3;
+        } else {
+          out[i] = k < 0.55 ? 0 : k < 0.9 ? 1 : 2;
+        }
+        vars[i] = v;
+      }
+    }
+    this.scenery = out;
+    this.sceneryVar = vars;
+    this.sceneryStamp = this.worldStamp;
+  }
+
+  /** Tiles with a resource or a building: scenery never grows on them. */
+  private ensureOccupied(): void {
+    if (this.occupiedRev === this.state.revision) return;
+    const w = this.state.w;
+    this.occupied.clear();
+    for (const n of this.state.nodes.values()) this.occupied.add(n.y * w + n.x);
+    for (const s of this.state.structures.values()) this.occupied.add(s.y * w + s.x);
+    this.occupiedRev = this.state.revision;
   }
   /**
    * Height at each mesh vertex (average of the 4 tiles that meet there).
@@ -1059,10 +1254,9 @@ export class Renderer {
     const g = this.g;
     const z = this.camera.zoom;
     const p = this.tileScreen(tx, ty);
-    const s = 0.9 + seed * 0.25;
     switch (type) {
       case 'tree':
-        this.drawTree(p, z * s, gone, seed);
+        this.drawTreeSprite(p, z, gone, this.treeLook(tx, ty));
         break;
       case 'stone':
         this.drawRock(p, z, gone, ['#8f8c82', '#a19e93', '#6f6d63'], seed, 0.7);
@@ -1133,61 +1327,817 @@ export class Renderer {
     }
   }
 
-  private drawTree(p: RPoint, z: number, gone: boolean, seed: number): void {
+  /**
+   * Look of one tree tile. The species comes from the biome and the grove
+   * field: palms only on the sand and the beach strip, pines and birches and
+   * oaks in separate inland places. The thickness of the wood does not pick
+   * the species; it picks how the tree grows.
+   */
+  private treeLook(tx: number, ty: number): TreeLook {
+    const { w, tiles, seed, ox, oy } = this.state;
+    const t = tiles[ty * w + tx] ?? TILE_GRASS;
+    const wx = ox + tx;
+    const wy = oy + ty;
+    const r = hashTile(wx, wy, 61);
+    let kind: number;
+    // A tree node on sand is a palm (the world only puts palms there).
+    if (t === TILE_SAND) kind = 3;
+    // The land just behind the beach is the palm line: palms and low bushes,
+    // never pines or tall trees.
+    else if (this.nearSand(tx, ty)) kind = r < 0.85 ? 3 : 4;
+    else {
+      const g = groveAt(seed, wx, wy);
+      // Strong weights make each grove read as a place, not a random mix.
+      if (t === TILE_FOREST) {
+        if (g < 0.45) kind = r < 0.85 ? 2 : r < 0.92 ? 1 : r < 0.97 ? 0 : 5; // pine wood
+        else if (g < 0.56) kind = r < 0.65 ? 1 : r < 0.85 ? 0 : r < 0.95 ? 2 : 5; // birch grove
+        else kind = r < 0.4 ? 0 : r < 0.7 ? 5 : r < 0.9 ? 2 : 1; // old mixed forest
+      } else if (t === TILE_HILL) {
+        if (g < 0.5) kind = r < 0.7 ? 2 : r < 0.85 ? 1 : r < 0.95 ? 0 : 4; // pine hill
+        else kind = r < 0.45 ? 0 : r < 0.75 ? 1 : r < 0.9 ? 2 : 4; // windy hill
+      } else if (g < 0.3) {
+        // Open plain: oak field, shrub field or a light birch stand.
+        kind = r < 0.65 ? 0 : r < 0.95 ? 4 : 1;
+      } else if (g < 0.6) kind = r < 0.65 ? 4 : r < 0.9 ? 0 : 1;
+      else kind = r < 0.6 ? 1 : r < 0.85 ? 0 : 4;
+    }
+    const variant = Math.min(2, Math.floor(hashTile(wx, wy, 63) * 3));
+    // Palms follow the beach, not the wood field: they keep their own size.
+    const wood = kind === 3 ? 0.5 : woodAt(seed, wx, wy);
+    // Trees read too small next to the player: grow every species, the low ones
+    // more, so a young oak still stands well above a person.
+    const grow = kind === 5 ? 1.1 : kind === 4 ? 1.16 : kind === 3 ? 1.22 : kind === 2 ? 1.26 : 1.34;
+    return {
+      kind,
+      variant,
+      sizeCls: Math.min(3, Math.floor(hashTile(wx, wy, 67) * 4)),
+      lean: (variant - 1) * 0.045,
+      wood,
+      band: wood < 0.35 ? 0 : wood < 0.7 ? 1 : 2,
+      // Wide crowns stay wide in a closed wood: they meet overhead and close
+      // the roof. The height does the rest of the work.
+      wmul: (1.22 - 0.22 * wood) * grow,
+      hmul: (0.88 + 0.42 * wood) * grow,
+    };
+  }
+
+  /**
+   * A tree from the sprite cache. Every tree with the same look shares one
+   * baked sprite, so a closed wood of 300 pines costs far less to draw.
+   */
+  private drawTreeSprite(p: RPoint, z: number, gone: boolean, look: TreeLook): void {
     const g = this.g;
     if (gone) {
-      this.shadow(p.x, p.y, 11 * z, 5 * z);
+      this.drawTree(p, z, true, look);
+      return;
+    }
+    // Baked at a rounded zoom: the camera steps, it does not creep by pixels.
+    const zb = Math.round(z * 20) / 20;
+    const sdpr = Math.min(this.dpr, 1.25);
+    const key = `${look.kind}|${look.variant}|${look.sizeCls}|${look.band}|${zb.toFixed(2)}|${sdpr.toFixed(2)}`;
+    let spr = this.spriteCache.get(key);
+    if (!spr) {
+      if (this.spriteCache.size > 140) this.spriteCache.clear();
+      const cw = Math.max(8, Math.ceil(SPR_W * zb * sdpr));
+      const ch = Math.max(8, Math.ceil(SPR_H * zb * sdpr));
+      const c = document.createElement('canvas');
+      c.width = cw;
+      c.height = ch;
+      const ctx = c.getContext('2d');
+      if (!ctx) {
+        this.drawTree(p, z, false, look);
+        return;
+      }
+      ctx.setTransform(sdpr, 0, 0, sdpr, 0, 0);
+      const prev = this.g;
+      this.g = ctx;
+      this.drawTree({ x: (SPR_W * zb) / 2, y: (SPR_H - 9) * zb }, zb, false, look);
+      this.g = prev;
+      this.spriteCache.set(key, c);
+      spr = c;
+    }
+    g.drawImage(spr, p.x - (SPR_W * zb) / 2, p.y - (SPR_H - 9) * zb, SPR_W * zb, SPR_H * zb);
+  }
+
+  /** One piece of scenery: no collision, nothing to gather. */
+  private drawScenery(tx: number, ty: number, kind: number, variant: number): void {
+    const g = this.g;
+    const z = this.camera.zoom;
+    const p = this.tileScreen(tx, ty);
+    const j = hashTile(tx * 7 + 3, ty * 3 + 5, 733);
+    const ox = (j - 0.5) * 14 * z;
+    switch (kind) {
+      case 0: {
+        // Sapling: two thin stems and a small crown.
+        const h = (12 + j * 8) * z;
+        g.strokeStyle = '#5f7a3c';
+        g.lineWidth = 1.4 * z;
+        g.lineCap = 'round';
+        g.beginPath();
+        g.moveTo(p.x + ox, p.y);
+        g.lineTo(p.x + ox + 2 * z, p.y - h);
+        g.moveTo(p.x + ox + 1 * z, p.y);
+        g.lineTo(p.x + ox - 3 * z, p.y - h * 0.8);
+        g.stroke();
+        g.fillStyle = '#4d7439';
+        g.beginPath();
+        g.arc(p.x + ox + 2 * z, p.y - h, 4.2 * z, 0, Math.PI * 2);
+        g.arc(p.x + ox - 3 * z, p.y - h * 0.8, 2.8 * z, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = '#5f8946';
+        g.beginPath();
+        g.arc(p.x + ox + 1 * z, p.y - h - 1.5 * z, 2.2 * z, 0, Math.PI * 2);
+        g.fill();
+        break;
+      }
+      case 1: {
+        // Fern: a fan of low blades.
+        const h = (7 + j * 5) * z;
+        g.strokeStyle = '#557a3d';
+        g.lineWidth = 1.5 * z;
+        g.lineCap = 'round';
+        for (let i = 0; i < 6; i++) {
+          const a = -Math.PI / 2 + (i - 2.5) * 0.42;
+          g.beginPath();
+          g.moveTo(p.x + ox, p.y);
+          g.quadraticCurveTo(
+            p.x + ox + Math.cos(a) * h * 0.6,
+            p.y + Math.sin(a) * h * 0.9,
+            p.x + ox + Math.cos(a) * h * 1.15,
+            p.y + Math.sin(a) * h * 0.7,
+          );
+          g.stroke();
+        }
+        break;
+      }
+      case 2: {
+        // Fallen log with moss on the upper side.
+        const len = (18 + j * 10) * z;
+        g.save();
+        g.translate(p.x + ox, p.y - 2 * z);
+        g.rotate(0.2 + variant * 0.22);
+        this.shadow(0, 2 * z, len * 0.6, 3.5 * z);
+        g.fillStyle = '#6b4b2c';
+        g.beginPath();
+        g.ellipse(0, 0, len / 2, 3.4 * z, 0, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = '#845c37';
+        g.beginPath();
+        g.ellipse(0, -1.1 * z, len / 2 - 1 * z, 2.1 * z, 0, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = '#a97f4e';
+        g.beginPath();
+        g.ellipse(len / 2 - 1.2 * z, 0, 2 * z, 3.1 * z, 0, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = 'rgba(96,124,60,0.85)';
+        g.beginPath();
+        g.ellipse(-len * 0.2, -2.4 * z, 3.4 * z, 1.4 * z, 0.2, 0, Math.PI * 2);
+        g.fill();
+        g.restore();
+        break;
+      }
+      case 3: {
+        // Stump: the mark of a tree that was cut.
+        this.shadow(p.x + ox, p.y + 1 * z, 6.5 * z, 3 * z);
+        g.fillStyle = '#6d4c2c';
+        g.fillRect(p.x + ox - 5.5 * z, p.y - 7 * z, 11 * z, 7 * z);
+        g.beginPath();
+        g.ellipse(p.x + ox, p.y, 5.5 * z, 2.8 * z, 0, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = '#7d5733';
+        g.beginPath();
+        g.ellipse(p.x + ox, p.y - 7 * z, 5.5 * z, 2.8 * z, 0, 0, Math.PI * 2);
+        g.fill();
+        g.strokeStyle = '#a8834f';
+        g.lineWidth = 0.8 * z;
+        g.beginPath();
+        g.ellipse(p.x + ox, p.y - 7 * z, 3 * z, 1.4 * z, 0, 0, Math.PI * 2);
+        g.stroke();
+        break;
+      }
+      case 4: {
+        // Dry shrub of the desert.
+        const h = (9 + j * 6) * z;
+        g.strokeStyle = '#8a7c52';
+        g.lineWidth = 1.3 * z;
+        g.lineCap = 'round';
+        for (let i = 0; i < 5; i++) {
+          const a = -Math.PI / 2 + (i - 2) * 0.5;
+          g.beginPath();
+          g.moveTo(p.x + ox, p.y);
+          g.lineTo(p.x + ox + Math.cos(a) * h * 0.8, p.y + Math.sin(a) * h);
+          g.stroke();
+        }
+        g.fillStyle = 'rgba(120,110,68,0.5)';
+        g.beginPath();
+        g.arc(p.x + ox, p.y - h * 0.5, h * 0.42, 0, Math.PI * 2);
+        g.fill();
+        break;
+      }
+      case 5: {
+        // Dead tree: a bare trunk and three branches.
+        const h = (34 + j * 14) * z;
+        this.shadow(p.x + ox, p.y, 7 * z, 3 * z);
+        g.strokeStyle = '#8a755a';
+        g.lineWidth = 2.6 * z;
+        g.lineCap = 'round';
+        g.beginPath();
+        g.moveTo(p.x + ox, p.y + 1 * z);
+        g.quadraticCurveTo(p.x + ox - 2 * z, p.y - h * 0.5, p.x + ox + 1 * z, p.y - h);
+        g.stroke();
+        g.lineWidth = 1.6 * z;
+        g.beginPath();
+        g.moveTo(p.x + ox - 1 * z, p.y - h * 0.45);
+        g.lineTo(p.x + ox - 8 * z, p.y - h * 0.7);
+        g.moveTo(p.x + ox + 0.5 * z, p.y - h * 0.62);
+        g.lineTo(p.x + ox + 9 * z, p.y - h * 0.86);
+        g.moveTo(p.x + ox - 0.5 * z, p.y - h * 0.8);
+        g.lineTo(p.x + ox - 6 * z, p.y - h * 0.97);
+        g.stroke();
+        break;
+      }
+      case 6: {
+        // Tuft of dry grass.
+        g.strokeStyle = '#b09a63';
+        g.lineWidth = 1.1 * z;
+        g.lineCap = 'round';
+        for (let i = 0; i < 4; i++) {
+          const bx = p.x + ox + (i - 1.5) * 2.2 * z;
+          g.beginPath();
+          g.moveTo(bx, p.y);
+          g.quadraticCurveTo(bx + 1 * z, p.y - 4 * z, bx + (i - 1.5) * 2.4 * z, p.y - 7 * z);
+          g.stroke();
+        }
+        break;
+      }
+      case 7: {
+        // Reeds at the water line.
+        const h = (16 + j * 10) * z;
+        g.strokeStyle = '#6f8a45';
+        g.lineWidth = 1.3 * z;
+        g.lineCap = 'round';
+        for (let i = 0; i < 5; i++) {
+          const bx = p.x + ox + (i - 2) * 2.6 * z;
+          g.beginPath();
+          g.moveTo(bx, p.y + 1 * z);
+          g.quadraticCurveTo(bx + 1 * z, p.y - h * 0.55, bx + (i - 2) * 1.2 * z, p.y - h * (0.9 + 0.1 * (i % 2)));
+          g.stroke();
+        }
+        g.fillStyle = '#9d8a58';
+        for (let i = 0; i < 3; i++) {
+          const bx = p.x + ox + (i - 1) * 3 * z;
+          g.beginPath();
+          g.ellipse(bx, p.y - h * (0.95 + 0.06 * i), 1.5 * z, 4 * z, 0.1, 0, Math.PI * 2);
+          g.fill();
+        }
+        break;
+      }
+      default: {
+        // Snow fir: a bent dark conifer with snow on the upper left.
+        const h = (34 + j * 18) * z;
+        const s2 = 0.85 + j * 0.3;
+        const bend = (j - 0.5) * 0.6;
+        this.shadow(p.x + ox, p.y, 8 * z * s2, 3.4 * z * s2);
+        g.fillStyle = '#4a3624';
+        g.fillRect(p.x + ox - 1.1 * z * s2, p.y - h * 0.22, 2.2 * z * s2, h * 0.22);
+        for (let i = 0; i < 4; i++) {
+          const by = p.y - h * 0.12 - i * h * 0.2;
+          const half = (9.5 - i * 2.2) * z * s2;
+          const ax = p.x + ox + bend * i * 2.2 * z;
+          const apex = by - h * 0.3;
+          g.fillStyle = i % 2 ? '#2a3d34' : '#31473b';
+          g.beginPath();
+          g.moveTo(ax, apex);
+          g.lineTo(p.x + ox + half, by);
+          g.quadraticCurveTo(p.x + ox, by + 1.6 * z, p.x + ox - half, by);
+          g.closePath();
+          g.fill();
+          // Snow rests on the windward side of each skirt.
+          g.fillStyle = 'rgba(240,247,249,0.92)';
+          g.beginPath();
+          g.moveTo(ax, apex);
+          g.lineTo(p.x + ox - half * 0.72, by - h * 0.07);
+          g.lineTo(p.x + ox - half * 0.2, by - h * 0.13);
+          g.closePath();
+          g.fill();
+        }
+        break;
+      }
+    }
+  }
+
+  /** True when the tile can hold a tree and touches sand: the beach line. */
+  private nearSand(tx: number, ty: number): boolean {
+    const { w, h, tiles } = this.state;
+    const t = tiles[ty * w + tx] ?? TILE_GRASS;
+    if (t !== TILE_GRASS && t !== TILE_FOREST && t !== TILE_HILL) return false;
+    // The full ring, not only the four sides: a diagonal beach neighbour is
+    // still beach. Palms stay rare, but a coast walk finds them.
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dy) continue;
+        const nx = tx + dx;
+        const ny = ty + dy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        if (tiles[ny * w + nx] === TILE_SAND) return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * A canopy is much taller than its tile, so a click on the leaves must pick
+   * the tree, not the ground behind it. Returns the front-most tree under the
+   * point, using the same size rules as the drawing.
+   */
+  pickTree(px: number, py: number): NodeInfo | null {
+    const z = this.camera.zoom;
+    let best: NodeInfo | null = null;
+    let bestDepth = -Infinity;
+    for (const n of this.state.nodes.values()) {
+      if (n.type !== 'tree' || n.gone) continue;
+      const p = this.tileScreen(n.x, n.y);
+      if (px < p.x - 76 * z || px > p.x + 76 * z) continue;
+      if (py > p.y + 5 * z || py < p.y - 205 * z) continue;
+      const look = this.treeLook(n.x, n.y);
+      const kind = look.kind;
+      const wm = look.wmul;
+      const hm = look.hmul;
+      const sc = look.sizeCls;
+      const v = look.variant;
+      let s: number;
+      let h: number;
+      let cy: number;
+      let rx: number;
+      let ry: number;
+      let lean = 0;
+      if (kind === 2) {
+        s = 0.84 + sc * 0.14;
+        h = (52 + sc * 5 + v * 4) * z * s * hm;
+        cy = h * 0.66;
+        rx = 18.5 * z * s * wm;
+        ry = h * 0.4;
+      } else if (kind === 3) {
+        s = 0.95 + sc * 0.12;
+        h = (48 + sc * 5) * z * s * hm;
+        lean = (v - 1) * 6 * z;
+        cy = h;
+        rx = 31 * z * s * wm;
+        ry = 15 * z * s * hm;
+      } else if (kind === 4) {
+        s = 0.8 + sc * 0.13;
+        h = (13 + sc * 2.2) * z * s * hm;
+        cy = h * 0.92;
+        rx = 21 * z * s * wm;
+        ry = 17 * z * s * hm;
+      } else if (kind === 5) {
+        s = 0.95 + sc * 0.12;
+        h = (72 + sc * 8) * z * s * hm;
+        cy = h * 0.8;
+        rx = 28 * z * s * wm;
+        ry = h * 0.3;
+      } else if (kind === 1) {
+        s = 0.8 + sc * 0.13;
+        h = 58 * z * s * hm;
+        cy = h * 0.83;
+        rx = 16 * z * s * wm;
+        ry = 18 * z * s * hm;
+      } else {
+        s = 0.82 + sc * 0.15;
+        h = 50 * z * s * hm;
+        cy = h * 0.66;
+        rx = 22 * z * s * wm;
+        ry = 22 * z * s * hm;
+      }
+      const inCrown = ((px - (p.x + lean)) / rx) ** 2 + ((py - (p.y - cy)) / ry) ** 2 <= 1;
+      const trunkX = p.x + lean * (kind === 3 ? 0.5 : 0.4);
+      const inTrunk =
+        Math.abs(px - trunkX) <= (kind === 3 ? 3.5 : 4.5) * z && py >= p.y - cy && py <= p.y + 4 * z;
+      if (!inCrown && !inTrunk) continue;
+      const d = this.depthAt(n.x, n.y);
+      if (d > bestDepth) {
+        bestDepth = d;
+        best = n;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * A tree. The tile gives the species; the tree's own variant gives the shape
+   * and the lean; the wood thickness stretches it. A closed wood grows tall
+   * with narrow crowns that meet overhead; a thin stand grows low and wide.
+   * 0 oak, 1 birch, 2 pine, 3 palm, 4 low bush tree, 5 tall tree.
+   */
+  private drawTree(p: RPoint, z: number, gone: boolean, look: TreeLook): void {
+    const g = this.g;
+    if (gone) {
+      const s = 0.85 + look.sizeCls * 0.1;
+      this.shadow(p.x, p.y, 11 * z * s, 5 * z * s);
       g.fillStyle = '#7b5c38';
       g.beginPath();
-      g.ellipse(p.x, p.y - 1 * z, 5 * z, 3.2 * z, 0, 0, Math.PI * 2);
+      g.ellipse(p.x, p.y - 1 * z, 5 * z * s, 3.2 * z * s, 0, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#a3835a';
+      g.beginPath();
+      g.ellipse(p.x, p.y - 2.5 * z, 4.3 * z * s, 2.5 * z * s, 0, 0, Math.PI * 2);
       g.fill();
       g.strokeStyle = '#5c432a';
       g.lineWidth = 1.2 * z;
       g.beginPath();
-      g.ellipse(p.x, p.y - 2.6 * z, 4.4 * z, 2.4 * z, 0, 0, Math.PI * 2);
+      g.ellipse(p.x, p.y - 2.5 * z, 4.3 * z * s, 2.5 * z * s, 0, 0, Math.PI * 2);
       g.stroke();
       return;
     }
-    const h = (40 + seed * 16) * z;
-    const palettes = [
-      ['#3d5731', '#49683a', '#5b7c47'],
-      ['#405c30', '#4e6e3b', '#648a4b'],
-      ['#37502c', '#436136', '#527841'],
-    ];
-    const pal = palettes[Math.floor(seed * 3) % 3];
-    this.shadow(p.x, p.y, 15 * z, 6.5 * z);
-    // tronco
-    g.fillStyle = '#6d4d2f';
+    g.save();
+    g.translate(p.x, p.y);
+    g.rotate(look.lean);
+    g.scale(look.wmul, look.hmul);
+    g.translate(-p.x, -p.y);
+    switch (look.kind) {
+      case 1:
+        this.drawBirch(p, z, look.sizeCls, look.variant);
+        break;
+      case 2:
+        this.drawPine(p, z, look.sizeCls, look.variant);
+        break;
+      case 3:
+        this.drawPalm(p, z, look.sizeCls, look.variant);
+        break;
+      case 4:
+        this.drawBushTree(p, z, look.sizeCls, look.variant);
+        break;
+      case 5:
+        this.drawTallTree(p, z, look.sizeCls, look.variant);
+        break;
+      default:
+        this.drawOak(p, z, look.sizeCls, look.variant);
+        break;
+    }
+    g.restore();
+  }
+
+  /** Trunk with a root flare, a dark right side and a lit left edge. */
+  private drawTrunk(
+    p: RPoint,
+    z: number,
+    th: number,
+    wBase: number,
+    wTop: number,
+    dark: string,
+    mid: string,
+    light: string,
+  ): void {
+    const g = this.g;
+    const baseY = p.y + 1.6 * z;
+    g.fillStyle = mid;
     g.beginPath();
-    g.moveTo(p.x - 3 * z, p.y + 2 * z);
-    g.lineTo(p.x - 2 * z, p.y - h * 0.52);
-    g.lineTo(p.x + 2 * z, p.y - h * 0.52);
-    g.lineTo(p.x + 3 * z, p.y + 2 * z);
+    g.ellipse(p.x - wBase * 0.55, p.y + 1.2 * z, wBase * 0.85, 1.9 * z, 0.22, 0, Math.PI * 2);
+    g.ellipse(p.x + wBase * 0.6, p.y + 1.4 * z, wBase * 0.8, 1.8 * z, -0.22, 0, Math.PI * 2);
+    g.fill();
+    g.beginPath();
+    g.moveTo(p.x - wBase, baseY);
+    g.quadraticCurveTo(p.x - wBase * 0.5, p.y - th * 0.2, p.x - wTop, p.y - th);
+    g.lineTo(p.x + wTop, p.y - th);
+    g.quadraticCurveTo(p.x + wBase * 0.55, p.y - th * 0.2, p.x + wBase, baseY);
     g.closePath();
     g.fill();
-    g.fillStyle = '#8a6238';
-    g.fillRect(p.x - 1.2 * z, p.y - h * 0.5, 1.6 * z, h * 0.45);
-    // copa
-    const cy = p.y - h * 0.62;
+    g.fillStyle = dark;
+    g.beginPath();
+    g.moveTo(p.x + wTop, p.y - th);
+    g.quadraticCurveTo(p.x + wBase * 0.55, p.y - th * 0.2, p.x + wBase, baseY);
+    g.lineTo(p.x + wBase * 0.05, baseY);
+    g.quadraticCurveTo(p.x + wTop * 0.25, p.y - th * 0.5, p.x + wTop, p.y - th);
+    g.closePath();
+    g.fill();
+    g.fillStyle = light;
+    g.beginPath();
+    g.moveTo(p.x - wTop, p.y - th);
+    g.quadraticCurveTo(p.x - wBase * 0.5, p.y - th * 0.2, p.x - wBase, baseY);
+    g.lineTo(p.x - wBase * 0.55, baseY);
+    g.quadraticCurveTo(p.x - wTop * 0.3, p.y - th * 0.5, p.x - wTop, p.y - th);
+    g.closePath();
+    g.fill();
+  }
+
+  /** Broad round crown: the common tree of the plains and the forest. */
+  private drawOak(p: RPoint, z: number, sizeCls: number, variant: number): void {
+    const g = this.g;
+    const s = 0.82 + sizeCls * 0.15;
+    const h = 50 * z * s;
+    const pal =
+      variant === 2
+        ? ['#2e4a27', '#3d5e32', '#4d743b', '#5f8948']
+        : ['#2a4425', '#38572d', '#476b35', '#588041'];
+    this.shadow(p.x, p.y, 15 * z * s, 6.5 * z * s);
+    this.drawTrunk(p, z * s, h * 0.52, 3.6 * z * s, 2.1 * z * s, '#4f3821', '#7a5734', '#966e44');
+    const cy = p.y - h * 0.66;
+    const lobes: [number, number, number][] = [
+      [0, 1, 14.5],
+      [-10, 4, 10],
+      [10, 4, 10.5],
+      [-5, -6, 9.5],
+      [7, -6, 8],
+      [0, -12, 6.5],
+    ];
     g.fillStyle = pal[0];
-    g.beginPath();
-    g.arc(p.x, cy, 15 * z, 0, Math.PI * 2);
-    g.arc(p.x - 10 * z, cy + 5 * z, 10 * z, 0, Math.PI * 2);
-    g.arc(p.x + 11 * z, cy + 4 * z, 11 * z, 0, Math.PI * 2);
-    g.fill();
+    for (const [dx, dy, r] of lobes) {
+      g.beginPath();
+      g.arc(p.x + dx * z * s, cy + dy * z * s, (r + 1) * z * s, 0, Math.PI * 2);
+      g.fill();
+    }
     g.fillStyle = pal[1];
-    g.beginPath();
-    g.arc(p.x - 3 * z, cy - 3 * z, 11 * z, 0, Math.PI * 2);
-    g.arc(p.x + 8 * z, cy - 1 * z, 8 * z, 0, Math.PI * 2);
-    g.fill();
+    for (const [dx, dy, r] of lobes) {
+      g.beginPath();
+      g.arc(p.x + (dx - 1) * z * s, cy + (dy - 1.2) * z * s, (r - 0.6) * z * s, 0, Math.PI * 2);
+      g.fill();
+    }
     g.fillStyle = pal[2];
     g.beginPath();
-    g.arc(p.x - 5 * z, cy - 6 * z, 7 * z, 0, Math.PI * 2);
+    g.arc(p.x - 5 * z * s, cy - 6 * z * s, 9.5 * z * s, 0, Math.PI * 2);
+    g.arc(p.x + 4 * z * s, cy - 3 * z * s, 7 * z * s, 0, Math.PI * 2);
     g.fill();
-    g.fillStyle = 'rgba(255,255,255,0.07)';
+    g.fillStyle = pal[3];
     g.beginPath();
-    g.arc(p.x - 7 * z, cy - 8 * z, 4.2 * z, 0, Math.PI * 2);
+    g.arc(p.x - 7 * z * s, cy - 8 * z * s, 5.5 * z * s, 0, Math.PI * 2);
     g.fill();
+    g.fillStyle = 'rgba(255,255,255,0.06)';
+    g.beginPath();
+    g.arc(p.x - 8 * z * s, cy - 10 * z * s, 3.4 * z * s, 0, Math.PI * 2);
+    g.fill();
+  }
+
+  /** Slim pale trunk with dark dashes and a light, airy crown. */
+  private drawBirch(p: RPoint, z: number, sizeCls: number, variant: number): void {
+    const g = this.g;
+    const s = 0.8 + sizeCls * 0.13;
+    void variant;
+    const h = 58 * z * s;
+    const pal = ['#46652f', '#587d3a', '#6d9646', '#84ad57'];
+    this.shadow(p.x, p.y, 12 * z * s, 5.4 * z * s);
+    this.drawTrunk(p, z * s, h * 0.58, 2.7 * z * s, 1.7 * z * s, '#9a9280', '#d8d1bd', '#f0e9d6');
+    g.fillStyle = 'rgba(66,58,46,0.7)';
+    for (let i = 0; i < 5; i++) {
+      const dy = p.y - h * 0.1 - i * h * 0.1;
+      const side = i % 2 ? -1 : 1;
+      g.fillRect(p.x + side * 0.8 * z * s - (side < 0 ? 1.5 * z * s : 0), dy, 1.5 * z * s, 1.1 * z * s);
+    }
+    const cy = p.y - h * 0.83;
+    g.strokeStyle = '#8f8775';
+    g.lineWidth = 1.4 * z * s;
+    g.beginPath();
+    g.moveTo(p.x, p.y - h * 0.56);
+    g.lineTo(p.x - 6 * z * s, cy + 5 * z * s);
+    g.moveTo(p.x, p.y - h * 0.6);
+    g.lineTo(p.x + 6 * z * s, cy + 4 * z * s);
+    g.stroke();
+    const lobes: [number, number, number][] = [
+      [0, 0, 11],
+      [-8, 3.5, 8],
+      [8, 2.5, 8],
+      [-3, -7, 7.5],
+      [5, -6, 6.5],
+    ];
+    g.fillStyle = pal[0];
+    for (const [dx, dy, r] of lobes) {
+      g.beginPath();
+      g.arc(p.x + dx * z * s, cy + dy * z * s, (r + 0.6) * z * s, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.fillStyle = pal[1];
+    for (const [dx, dy, r] of lobes) {
+      g.beginPath();
+      g.arc(p.x + (dx - 0.8) * z * s, cy + (dy - 1) * z * s, (r - 0.6) * z * s, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.fillStyle = pal[2];
+    g.beginPath();
+    g.arc(p.x - 4 * z * s, cy - 6 * z * s, 7 * z * s, 0, Math.PI * 2);
+    g.arc(p.x - 9 * z * s, cy + 2 * z * s, 5 * z * s, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = pal[3];
+    g.beginPath();
+    g.arc(p.x - 6 * z * s, cy - 8 * z * s, 3.6 * z * s, 0, Math.PI * 2);
+    g.fill();
+  }
+
+  /** Tall dark conifer: three wavy skirts, the top one narrow. */
+  private drawPine(p: RPoint, z: number, sizeCls: number, variant: number): void {
+    const g = this.g;
+    const s = 0.84 + sizeCls * 0.14;
+    const h = (52 + sizeCls * 5 + variant * 4) * z * s;
+    const pal = ['#22381f', '#2d4b2b', '#3a5e36', '#4a7243'];
+    this.shadow(p.x, p.y, 12.5 * z * s, 5.4 * z * s);
+    this.drawTrunk(p, z * s, h * 0.5, 2.8 * z * s, 1.9 * z * s, '#3f2c1a', '#6a4a2b', '#87613a');
+    // A fourth skirt on one variant: two pines side by side do not match.
+    const skirts = variant === 2 ? 4 : 3;
+    const step = h * (skirts === 4 ? 0.17 : 0.2);
+    for (let i = 0; i < skirts; i++) {
+      const baseY = p.y - h * 0.28 - i * step;
+      const half = (15 - i * (skirts === 4 ? 2.9 : 3.9)) * z * s;
+      const apexY = baseY - h * (skirts === 4 ? 0.3 : 0.34);
+      g.fillStyle = pal[0];
+      g.beginPath();
+      g.moveTo(p.x, apexY);
+      g.lineTo(p.x + half, baseY);
+      g.quadraticCurveTo(p.x + half * 0.5, baseY + 3.4 * z * s, p.x, baseY + 0.6 * z * s);
+      g.quadraticCurveTo(p.x - half * 0.5, baseY + 3.4 * z * s, p.x - half, baseY);
+      g.closePath();
+      g.fill();
+      g.fillStyle = pal[1];
+      g.beginPath();
+      g.moveTo(p.x, apexY);
+      g.lineTo(p.x - half, baseY);
+      g.quadraticCurveTo(p.x - half * 0.5, baseY + 2.6 * z * s, p.x, baseY + 0.2 * z * s);
+      g.closePath();
+      g.fill();
+      g.fillStyle = pal[2];
+      g.beginPath();
+      g.moveTo(p.x, apexY + 1 * z * s);
+      g.lineTo(p.x - half * 0.7, baseY - 0.6 * z * s);
+      g.quadraticCurveTo(p.x - half * 0.3, baseY + 1.4 * z * s, p.x - half * 0.05, baseY + 0.2 * z * s);
+      g.closePath();
+      g.fill();
+      g.fillStyle = pal[3];
+      g.beginPath();
+      g.moveTo(p.x - half * 0.28, baseY - h * 0.1);
+      g.lineTo(p.x - half * 0.55, baseY - 1 * z * s);
+      g.lineTo(p.x - half * 0.2, baseY - 1.5 * z * s);
+      g.closePath();
+      g.fill();
+    }
+  }
+
+  /** Leaning ringed trunk with a fan of fronds: the beach tree. */
+  private drawPalm(p: RPoint, z: number, sizeCls: number, variant: number): void {
+    const g = this.g;
+    const s = 0.95 + sizeCls * 0.12;
+    const h = (48 + sizeCls * 5) * z * s;
+    const lean = (variant - 1) * 6 * z;
+    const topX = p.x + lean;
+    const topY = p.y - h;
+    const pal = ['#4b7c33', '#5d923e'];
+    this.shadow(p.x + lean * 0.35, p.y, 13.5 * z * s, 5.6 * z * s);
+    const cx = p.x - lean * 0.45;
+    const cy = p.y - h * 0.48;
+    g.lineCap = 'round';
+    g.strokeStyle = '#6b4f2c';
+    g.lineWidth = 4.6 * z * s;
+    g.beginPath();
+    g.moveTo(p.x, p.y + 1.4 * z);
+    g.quadraticCurveTo(cx, cy, topX, topY);
+    g.stroke();
+    g.strokeStyle = '#a5824c';
+    g.lineWidth = 2 * z * s;
+    g.beginPath();
+    g.moveTo(p.x - 1 * z * s, p.y + 1 * z);
+    g.quadraticCurveTo(cx - 0.8 * z * s, cy, topX - 0.7 * z * s, topY);
+    g.stroke();
+    g.strokeStyle = 'rgba(66,46,22,0.5)';
+    g.lineWidth = 1 * z * s;
+    for (let i = 1; i <= 4; i++) {
+      const t = i / 5.2;
+      const u = 1 - t;
+      const x = u * u * p.x + 2 * u * t * cx + t * t * topX;
+      const y = u * u * (p.y + 1.4 * z) + 2 * u * t * cy + t * t * topY;
+      g.beginPath();
+      g.moveTo(x - 1.6 * z * s, y - 0.6 * z);
+      g.lineTo(x + 1.6 * z * s, y + 0.6 * z);
+      g.stroke();
+    }
+    // Wide arched blades: a thin fan reads as a spider, not a palm.
+    const baseLen = 25 * z * s;
+    const blades = variant === 2 ? 11 : 9;
+    for (let i = 0; i < blades; i++) {
+      const u = i / (blades - 1);
+      const a = -Math.PI * 0.97 + u * Math.PI * 0.94;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      const len = baseLen * (0.84 + 0.3 * Math.sin(u * Math.PI));
+      const droop = (2 + 3.5 * Math.abs(ca)) * z * s;
+      const tipX = topX + ca * len;
+      const tipY = topY + sa * len * 0.5 + droop;
+      const midX = topX + ca * len * 0.5;
+      const midY = topY + sa * len * 0.5 - 4.5 * z * s;
+      const nx = -sa;
+      const ny = ca;
+      const w = 3.4 * z * s;
+      g.fillStyle = pal[i % 2 ? 0 : 1];
+      g.beginPath();
+      g.moveTo(topX, topY - 1 * z * s);
+      g.quadraticCurveTo(midX + nx * w, midY + ny * w, tipX, tipY);
+      g.quadraticCurveTo(midX - nx * w, midY - ny * w, topX, topY + 1.4 * z * s);
+      g.closePath();
+      g.fill();
+      g.strokeStyle = 'rgba(28,46,18,0.28)';
+      g.lineWidth = 0.8 * z * s;
+      g.beginPath();
+      g.moveTo(topX, topY);
+      g.quadraticCurveTo(midX, midY, tipX, tipY);
+      g.stroke();
+    }
+    g.fillStyle = '#5b4426';
+    g.beginPath();
+    g.arc(topX - 2.2 * z * s, topY + 2.2 * z * s, 1.8 * z * s, 0, Math.PI * 2);
+    g.arc(topX + 2.4 * z * s, topY + 2.6 * z * s, 1.7 * z * s, 0, Math.PI * 2);
+    g.fill();
+  }
+
+  /** Low, wide crown on short stems: clearly smaller than a young oak. */
+  private drawBushTree(p: RPoint, z: number, sizeCls: number, variant: number): void {
+    const g = this.g;
+    const s = 0.8 + sizeCls * 0.13;
+    const h = (13 + sizeCls * 2.2) * z * s;
+    void variant;
+    const pal = ['#3b5a2a', '#4a6c33', '#5a7f3d', '#6c9149'];
+    this.shadow(p.x, p.y, 15 * z * s, 5.5 * z * s);
+    g.strokeStyle = '#6a4a2b';
+    g.lineCap = 'round';
+    g.lineWidth = 2.2 * z * s;
+    for (let i = -1; i <= 1; i++) {
+      g.beginPath();
+      g.moveTo(p.x + i * 1.8 * z * s, p.y + 1.4 * z);
+      g.quadraticCurveTo(p.x + i * 4 * z * s, p.y - h * 0.45, p.x + i * 7 * z * s, p.y - h * 0.85);
+      g.stroke();
+    }
+    const cy = p.y - h * 0.92;
+    const lobes: [number, number, number][] = [
+      [0, 0, 14],
+      [-11, 1.5, 9.5],
+      [11, 1.5, 9],
+      [-5, -6, 9],
+      [7, -6, 7.5],
+    ];
+    g.fillStyle = pal[0];
+    for (const [dx, dy, r] of lobes) {
+      g.beginPath();
+      g.arc(p.x + dx * z * s, cy + dy * z * s, (r + 0.8) * z * s, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.fillStyle = pal[1];
+    for (const [dx, dy, r] of lobes) {
+      g.beginPath();
+      g.arc(p.x + (dx - 0.8) * z * s, cy + (dy - 1) * z * s, (r - 0.5) * z * s, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.fillStyle = pal[2];
+    g.beginPath();
+    g.arc(p.x - 4 * z * s, cy - 4 * z * s, 8 * z * s, 0, Math.PI * 2);
+    g.arc(p.x + 5 * z * s, cy - 2 * z * s, 5.5 * z * s, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = pal[3];
+    g.beginPath();
+    g.arc(p.x - 6 * z * s, cy - 6 * z * s, 4 * z * s, 0, Math.PI * 2);
+    g.fill();
+  }
+
+  /** Very tall tree with two crown tiers: the giant of the deep forest. */
+  private drawTallTree(p: RPoint, z: number, sizeCls: number, variant: number): void {
+    const g = this.g;
+    const s = 0.95 + sizeCls * 0.12;
+    // A giant: clearly taller than every other tree, so the size reads at once.
+    const h = (72 + sizeCls * 8) * z * s;
+    const pal =
+      variant === 1
+        ? ['#263f22', '#334f2b', '#416236', '#507741']
+        : ['#223a20', '#2f4a28', '#3c5c32', '#4a6f3c'];
+    this.shadow(p.x, p.y, 18 * z * s, 7.5 * z * s);
+    this.drawTrunk(p, z * s, h * 0.66, 4.2 * z * s, 2.6 * z * s, '#452f1b', '#6f4e2c', '#8a6238');
+    g.strokeStyle = '#5c4023';
+    g.lineCap = 'round';
+    g.lineWidth = 2 * z * s;
+    g.beginPath();
+    g.moveTo(p.x - 0.6 * z, p.y - h * 0.44);
+    g.lineTo(p.x - 10 * z * s, p.y - h * 0.7);
+    g.moveTo(p.x + 0.8 * z, p.y - h * 0.5);
+    g.lineTo(p.x + 11 * z * s, p.y - h * 0.74);
+    g.stroke();
+    const tiers: [number, [number, number, number][]][] = [
+      [p.y - h * 0.7, [[0, 0, 16.5], [-11, 3, 11], [11, 2, 11], [0, -6, 11]]],
+      [p.y - h * 0.92, [[0, 0, 12], [-8, 2, 8.5], [8, 2, 8.5], [0, -6, 6.5]]],
+    ];
+    for (const [cy, lobes] of tiers) {
+      g.fillStyle = pal[0];
+      for (const [dx, dy, r] of lobes) {
+        g.beginPath();
+        g.arc(p.x + dx * z * s, cy + dy * z * s, (r + 0.8) * z * s, 0, Math.PI * 2);
+        g.fill();
+      }
+      g.fillStyle = pal[1];
+      for (const [dx, dy, r] of lobes) {
+        g.beginPath();
+        g.arc(p.x + (dx - 1) * z * s, cy + (dy - 1.2) * z * s, (r - 0.5) * z * s, 0, Math.PI * 2);
+        g.fill();
+      }
+      g.fillStyle = pal[2];
+      g.beginPath();
+      g.arc(p.x - 5 * z * s, cy - 4 * z * s, 9.5 * z * s, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = pal[3];
+      g.beginPath();
+      g.arc(p.x - 7 * z * s, cy - 7 * z * s, 5 * z * s, 0, Math.PI * 2);
+      g.fill();
+    }
   }
 
   private drawRock(
@@ -1431,89 +2381,202 @@ export class Renderer {
   }
 
   /**
-   * Dirt pile: soil dropped on open grass. It is a small block of earth that
-   * sits on the lawn, not a change in the ground mesh.
+   * Dirt piles. The ground under a placed block rises; this draws a rounded
+   * heap of earth on that rise. Touching piles make one heap, so a group reads
+   * as one pile of soil. The heap is smaller than the ground it stands on, and
+   * the soil the shader paints around it shows as loose earth at its foot.
    */
-  private drawMound(tx: number, ty: number, cut: number): void {
+  private drawMounds(x0: number, x1: number, y0: number, y1: number): void {
+    const w = this.state.w;
+    const h = this.state.h;
+    type Pile = { x: number; y: number; cut: number };
+    const pile = (x: number, y: number): boolean =>
+      x >= 0 && y >= 0 && x < w && y < h && (this.state.cuts[y * w + x] ?? 0) < 0;
+    const seen = new Uint8Array(w * h);
+    const groups: { list: Pile[]; d: number }[] = [];
+    for (let ty = y0; ty <= y1; ty++) {
+      for (let tx = x0; tx <= x1; tx++) {
+        if (seen[ty * w + tx] || !pile(tx, ty)) continue;
+        const list: Pile[] = [];
+        const stack = [{ x: tx, y: ty }];
+        seen[ty * w + tx] = 1;
+        while (stack.length) {
+          const p = stack.pop() as { x: number; y: number };
+          list.push({ x: p.x, y: p.y, cut: this.state.cuts[p.y * w + p.x] ?? 0 });
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const nx = p.x + dx;
+            const ny = p.y + dy;
+            if (!pile(nx, ny) || seen[ny * w + nx]) continue;
+            seen[ny * w + nx] = 1;
+            stack.push({ x: nx, y: ny });
+          }
+        }
+        let d = 0;
+        for (const p of list) d = Math.max(d, this.depthAt(p.x, p.y));
+        groups.push({ list, d });
+      }
+    }
+    // Back to front, so a heap covers the one behind it.
+    groups.sort((a, b) => a.d - b.d);
+    for (const grp of groups) this.drawHeap(grp.list);
+  }
+
+  /** One rounded heap of soil over a group of touching dirt piles. */
+  private drawHeap(list: { x: number; y: number; cut: number }[]): void {
     const g = this.g;
     const z = this.camera.zoom;
     const fw = HW * z;
-    const fh = HH * z;
-    const mid = this.tileScreen(tx, ty);
-    const h = (4 + Math.min(2, -cut) * 4) * z;
-    const inset = 0.08;
-    const corner = (x: number, y: number): RPoint => {
-      const p = this.cornerScreen(x, y);
-      return { x: p.x + (mid.x - p.x) * inset, y: p.y + (mid.y - p.y) * inset };
+    const layers = Math.max(...list.map((t) => Math.min(2, -t.cut)));
+    const lift = MOUND_LIFT * layers * RELIEF * this.camera.pitch * z;
+    // Center and width of the group, on the screen.
+    let cx = 0;
+    let cy = 0;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    const spots: RPoint[] = [];
+    for (const t of list) {
+      const p = this.tileScreen(t.x, t.y);
+      spots.push(p);
+      cx += p.x / list.length;
+      cy += p.y / list.length;
+      minX = Math.min(minX, p.x);
+      maxX = Math.max(maxX, p.x);
+    }
+    // The heap is smaller than the group: a big block of soil covers too much
+    // of the map. One block gets a heap under one tile, a group a wider one.
+    const span = maxX - minX + fw;
+    const rx = Math.max(fw * 0.8, Math.min(span * 0.45, fw * 1.2));
+    const ry = rx * 0.42;
+    const base = cy + ry * 0.55;
+    const apex = Math.max(6 * z, lift * 0.9 + 5 * z);
+    const light = this.shadeAt(list[0].x, list[0].y);
+    const tone = (k: number, a = 1): string => {
+      const r = Math.max(0, Math.min(255, Math.round(168 * light * k)));
+      const gg = Math.max(0, Math.min(255, Math.round(126 * light * k)));
+      const b = Math.max(0, Math.min(255, Math.round(80 * light * k)));
+      return a >= 1 ? `rgb(${r},${gg},${b})` : `rgba(${r},${gg},${b},${a})`;
     };
-    const a = corner(tx, ty);
-    const b = corner(tx + 1, ty);
-    const c = corner(tx + 1, ty + 1);
-    const d = corner(tx, ty + 1);
-    const up = (p: RPoint): RPoint => ({ x: p.x, y: p.y - h });
-    const ap = up(a);
-    const bp = up(b);
-    const cp = up(c);
-    const dp = up(d);
-
-    // A soft shadow at the foot, so the pile sits on the grass.
+    // Silhouette: a dome over a low, wide foot. The points carry a little
+    // noise, so the outline of the heap is not a clean curve.
+    const topPts: RPoint[] = [];
+    const around = 9;
+    for (let i = 0; i <= around; i++) {
+      const a = (i / around) * Math.PI;
+      const wob = 1 + (hashTile(11, i, 31) - 0.5) * 0.18;
+      topPts.push({
+        x: cx - Math.cos(a) * rx * wob,
+        y: base - Math.sin(a) * apex * (0.94 + (hashTile(12, i, 32) - 0.5) * 0.2),
+      });
+    }
+    const footPts: RPoint[] = [];
+    const foot = 7;
+    for (let i = 1; i < foot; i++) {
+      const a = (i / foot) * Math.PI;
+      footPts.push({
+        x: cx + Math.cos(a) * rx * (1 + (hashTile(13, i, 33) - 0.5) * 0.14),
+        y: base + Math.sin(a) * ry * (1 + (hashTile(14, i, 34) - 0.5) * 0.34),
+      });
+    }
+    const outline = [...topPts, ...footPts];
+    const smoothPath = (pts: RPoint[]): void => {
+      const n = pts.length;
+      const at = (k: number): RPoint => pts[(k + n) % n];
+      g.beginPath();
+      g.moveTo(pts[0].x, pts[0].y);
+      for (let k = 0; k < n; k++) {
+        const p0 = at(k - 1);
+        const p1 = at(k);
+        const p2 = at(k + 1);
+        const p3 = at(k + 2);
+        g.bezierCurveTo(
+          p1.x + (p2.x - p0.x) / 6,
+          p1.y + (p2.y - p0.y) / 6,
+          p2.x - (p3.x - p1.x) / 6,
+          p2.y - (p3.y - p1.y) / 6,
+          p2.x,
+          p2.y,
+        );
+      }
+      g.closePath();
+    };
+    const shape = (): void => smoothPath(outline);
+    // Soft shadow at the near foot: the heap stands on the lawn.
     g.save();
-    g.shadowColor = 'rgba(28,40,22,0.26)';
-    g.shadowBlur = 3 * z;
-    g.fillStyle = '#6b4f33';
+    g.translate(cx + rx * 0.16, base + ry * 0.55);
+    g.scale(1, 0.42);
+    const sh = g.createRadialGradient(0, 0, 0, 0, 0, rx * 1.1);
+    sh.addColorStop(0, 'rgba(16,22,11,0.13)');
+    sh.addColorStop(0.65, 'rgba(16,22,11,0.06)');
+    sh.addColorStop(1, 'rgba(16,22,11,0)');
+    g.fillStyle = sh;
     g.beginPath();
-    g.moveTo(a.x, a.y);
-    g.lineTo(b.x, b.y);
-    g.lineTo(c.x, c.y);
-    g.lineTo(d.x, d.y);
-    g.closePath();
+    g.arc(0, 0, rx * 1.1, 0, Math.PI * 2);
     g.fill();
     g.restore();
-
-    // The two faces that look at the camera.
-    g.fillStyle = '#7a5a39';
-    g.beginPath();
-    g.moveTo(bp.x, bp.y);
-    g.lineTo(cp.x, cp.y);
-    g.lineTo(c.x, c.y);
-    g.lineTo(b.x, b.y);
-    g.closePath();
+    // The heap: light on the northwest crest, packed earth at the foot.
+    shape();
+    const grd = g.createRadialGradient(
+      cx - rx * 0.28,
+      base - apex * 0.62,
+      2 * z,
+      cx,
+      base,
+      rx * 1.45,
+    );
+    grd.addColorStop(0, tone(1.3));
+    grd.addColorStop(0.4, tone(1.05));
+    grd.addColorStop(0.78, tone(0.82));
+    grd.addColorStop(1, tone(0.66));
+    g.fillStyle = grd;
     g.fill();
-    g.fillStyle = '#63472c';
+    g.save();
+    shape();
+    g.clip();
+    // The foot only gains a little weight. A dark band here reads as a ring
+    // drawn around the heap, so the shade fades out well before the edge.
+    const foot2 = g.createLinearGradient(0, base + ry * 0.1, 0, base + ry);
+    foot2.addColorStop(0, tone(0.92, 0));
+    foot2.addColorStop(1, tone(0.84, 0.2));
+    g.fillStyle = foot2;
+    g.fillRect(cx - rx * 1.4, base - apex, rx * 2.8, apex + ry * 2);
+    // Light dust on the crest.
+    g.strokeStyle = tone(1.5, 0.2);
+    g.lineWidth = 3.5 * z;
+    g.lineCap = 'round';
     g.beginPath();
-    g.moveTo(cp.x, cp.y);
-    g.lineTo(dp.x, dp.y);
-    g.lineTo(d.x, d.y);
-    g.lineTo(c.x, c.y);
-    g.closePath();
-    g.fill();
-
-    // Top: loose soil, a little lighter, with crumbs.
-    g.fillStyle = '#9d7d54';
-    g.beginPath();
-    g.moveTo(ap.x, ap.y);
-    g.lineTo(bp.x, bp.y);
-    g.lineTo(cp.x, cp.y);
-    g.lineTo(dp.x, dp.y);
-    g.closePath();
-    g.fill();
-    g.fillStyle = 'rgba(186,152,110,0.5)';
-    for (let s = 0; s < 5; s++) {
-      const r1 = hashTile(tx, ty, 910 + s);
-      const r2 = hashTile(tx, ty, 930 + s);
-      const px = mid.x + (r1 - 0.5) * fw * 0.9;
-      const py = mid.y - h + (r2 - 0.5) * fh * 0.7;
-      const ss = (0.7 + r1) * z;
-      g.fillRect(px, py, ss, ss);
+    g.moveTo(cx - rx * 0.5, base - apex * 0.55);
+    g.quadraticCurveTo(cx - rx * 0.05, base - apex * 0.95, cx + rx * 0.45, base - apex * 0.5);
+    g.stroke();
+    // Clods: lumps of turned soil, each with a lit side.
+    const clods = 7 + list.length * 2;
+    for (let s = 0; s < clods; s++) {
+      const t = list[(s * 7 + 3) % list.length];
+      const at = spots[(s * 5) % spots.length];
+      const spread = 0.9;
+      const ox = (hashTile(t.x, t.y, 900 + s) - 0.5) * rx * spread * 1.2;
+      const rise = Math.max(0, 1 - Math.abs(ox) / (rx * 1.1));
+      const px = at.x + ox;
+      const py = base - apex * 0.32 * rise + (hashTile(t.x, t.y, 930 + s) - 0.5) * apex * 0.5;
+      const rr = (1.4 + hashTile(t.x, t.y, 960 + s) * 2.4) * z;
+      g.fillStyle = tone(0.86 + hashTile(t.x, t.y, 970 + s) * 0.14);
+      g.beginPath();
+      g.ellipse(px, py, rr * 1.3, rr * 0.8, (hashTile(t.x, t.y, 990 + s) - 0.5) * 0.7, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = tone(1.22, 0.5);
+      g.beginPath();
+      g.ellipse(px - rr * 0.3, py - rr * 0.3, rr * 0.55, rr * 0.28, 0, 0, Math.PI * 2);
+      g.fill();
     }
-    // A few crumbs on the grass at the foot.
-    for (let s = 0; s < 3; s++) {
-      const r = hashTile(tx, ty, 950 + s);
-      const px = mid.x + (r - 0.5) * fw * 1.5;
-      const py = mid.y + fh * (0.35 + r * 0.3);
-      g.fillStyle = `rgba(120,92,58,${(0.3 + r * 0.2).toFixed(3)})`;
-      const ss = (0.8 + r) * z;
-      g.fillRect(px, py, ss, ss);
+    g.restore();
+    // Crumbs on the loose earth around the foot.
+    for (let s = 0; s < 4 + list.length; s++) {
+      const px = cx + (hashTile(21, s, 1010) - 0.5) * rx * 2.3;
+      const py = base + ry * 0.5 + hashTile(22, s, 1011) * ry * 0.9;
+      const rr = (0.7 + hashTile(23, s, 1012) * 0.8) * z;
+      g.fillStyle = tone(0.7, 0.8);
+      g.beginPath();
+      g.ellipse(px, py, rr * 1.3, rr * 0.75, 0, 0, Math.PI * 2);
+      g.fill();
     }
   }
 

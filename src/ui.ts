@@ -201,7 +201,7 @@ export class UI {
     this.buildHint.classList.toggle('hidden', !def && !dig);
     if (def) this.buildHintText.textContent = `Placing ${def.name} — click the map`;
     else if (dig === 'dig') this.buildHintText.textContent = 'Digging — tap the ground near you';
-    else if (dig === 'fill') this.buildHintText.textContent = 'Filling — tap a hole, or the grass to pile soil (1 soil per layer)';
+    else if (dig === 'fill') this.buildHintText.textContent = 'Filling — tap a hole to fill it, or open ground to place a dirt block (1 soil per layer, max 2)';
     else if (dig === 'plant') this.buildHintText.textContent = 'Planting — tap open ground (1 sapling per tree)';
   }
 

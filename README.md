@@ -2,7 +2,7 @@
 
 Co-op top-down sandbox: one shared map, a few friends, and almost nothing in your hands. The server owns the world; everyone plays in the same persistent room, gathers resources, crafts tools, builds a base, and digs the ground looking for ore.
 
-Work in progress (v0.1.14). The first phase goes up to copper.
+Work in progress (v0.1.15). The first phase goes up to copper.
 
 ![player digging near coal seams](docs/captura.png)
 
@@ -20,7 +20,7 @@ Work in progress (v0.1.14). The first phase goes up to copper.
 - **Boat**: crosses the sea and reaches the islands. Get in and out with `V` or the **Boat** button.
 - Buildings: campfire, workbench, floor, wall, shared chest and a furnace that smelts copper.
 - Eras and discoveries: Hands → Stone → Fire → Ceramics → Copper.
-- **Terrain editing**: dig the ground tile by tile (up to 10 cuts). Fill gives the soil back into a hole, or drops a dirt block on open grass (up to 2 high).
+- **Terrain editing**: dig the ground tile by tile (up to 10 cuts). Fill gives the soil back into a hole, or places a dirt block on open ground (up to 2 high). A placed block lifts the ground, so you can walk and stand on it, and digging it gives the soil back.
 - **Buried ore**: hidden coal and copper seams up to 7 cuts deep. The deeper the seam, the more ore it gives. A prospecting sign warns you when a seam is near.
 - **New rules for trees and stones**: cutting a tree gives wood and 3 saplings, but it does not grow back. A planted sapling becomes a new tree. Loose stone and ore do not come back either.
 - Keyboard and mouse on desktop; on iPhone, touch, pinch to zoom and on-screen buttons.
@@ -128,7 +128,7 @@ When the game opens, type a name and a room. Use the **Copy invite** button to s
 2. Tap **Dig** (or press `E`) and tap a tile near you. Each hit lowers the ground a little and gives **1 Soil** (or **1 Stone**, on rock ground).
 3. When you dig the first level, a "Sign of ... nearby" warning may appear. Dig the tiles around it to find the seam.
 4. When the cut reaches the depth of the seam, the tile turns into rock and gives the ore: coal or copper.
-5. **Filling** (or `R`) costs 1 Soil. On a hole it gives back one cut. On open grass it drops a dirt block, up to 2 blocks high. Dig a dirt block to get the soil back.
+5. **Filling** (or `R`) costs 1 Soil. On a hole it gives back one cut. On open ground it places a dirt block, up to 2 blocks high. The ground rises with the pile, so you can climb on it. Dig a block to get the soil back.
 6. Each tile takes up to 10 cuts. The ground near water stops going down, so the water does not come in: deep pits stay high on the hill.
 7. A deep seam gives more: a seam at depth 3 or more gives 2 ore per tile; at depth 6 or more it gives 3. Nearby deep cuts form a trench to cross the hill.
 
@@ -184,6 +184,7 @@ The server has the last word: the client only asks for actions and draws the sta
 
 ## Versions
 
+- **v0.1.15** — trees are much bigger and grow in woods: closed pine woods, old mixed woods and thin stands, with palms on the sand. A placed dirt block lifts the ground, so you can stand on it.
 - **v0.1.14** — the fill tool now works on open grass: it drops a dirt block, up to 2 high. Dig a block to get the soil back.
 - **v0.1.13** — the grass blades on the rim are gone. The edge is soil and loose earth only.
 - **v0.1.12** — the grass and the earth now blend on a ragged, soft edge with no straight line, and the earth is much lighter.

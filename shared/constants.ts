@@ -28,6 +28,8 @@ export const DIG_STEP_DEEP = 0.045;
 export const MAX_CUT = 10;
 /** Maximum dirt layers piled above the original ground (negative cuts). */
 export const MAX_MOUND = 2;
+/** The ground rises this much for each layer of a placed dirt block. */
+export const MOUND_LIFT = 0.05;
 
 /** How much the ground drops with `cuts` cuts (0 = original ground, < 0 = a dirt pile). */
 export function digDepth(cuts: number): number {

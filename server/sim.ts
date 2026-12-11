@@ -24,6 +24,7 @@ import {
   INTERACT_RANGE,
   MAX_CUT,
   MAX_MOUND,
+  MOUND_LIFT,
   PLAYER_COLORS,
   PLAYER_SPEED,
   SEA_LEVEL,
@@ -308,8 +309,8 @@ export class Room {
         const cut = Math.max(-MAX_MOUND, Math.min(MAX_CUT, Math.floor(c)));
         if (!cut) continue;
         this.cuts[i] = cut;
-        // A dirt pile sits on the ground; it does not lift the mesh.
-        this.world.heights[i] = cut < 0 ? this.baseHeights[i] : digHeight(this.baseHeights[i], cut);
+        // A dirt pile lifts the ground, so a body stands on top of it.
+        this.world.heights[i] = this.heightFor(i, cut);
       }
       for (const i of saved.veins ?? []) {
         const v = this.buried.get(i);
@@ -983,6 +984,11 @@ export class Room {
         this.toast(p, 'The dirt pile is as high as it can go.', 'bad');
         return;
       }
+      // On flat ground the block goes above the tile: nobody may stand there.
+      if (cut === 0 && this.playerOnTile(x, y)) {
+        this.toast(p, 'Step off this tile to place a block.', 'bad');
+        return;
+      }
       if ((p.inv.soil ?? 0) <= 0) {
         this.toast(p, 'No soil left. Dig soft ground to get more.', 'bad');
         return;
@@ -1016,6 +1022,23 @@ export class Room {
     p.move = null;
     p.job = null;
     p.dig = { x, y, fill, progress: 0 };
+  }
+
+  /**
+   * Ground height of a tile after its cuts. A pit goes down; a dirt pile lifts
+   * the mesh, so the ground slopes up into the pile and a body can stand on it.
+   */
+  private heightFor(i: number, cut: number): number {
+    if (cut < 0) return this.baseHeights[i] + MOUND_LIFT * -cut;
+    return digHeight(this.baseHeights[i], cut);
+  }
+
+  /** A player whose feet are on this tile. */
+  private playerOnTile(x: number, y: number): boolean {
+    for (const pl of this.players.values()) {
+      if (Math.floor(pl.x) === x && Math.floor(pl.y) === y) return true;
+    }
+    return false;
   }
 
   dig(p: SP, x: number, y: number): void {
@@ -1054,6 +1077,10 @@ export class Room {
     }
     if (this.cuts[i] > 0) {
       this.toast(p, 'Fill the pit before you plant.', 'bad');
+      return;
+    }
+    if (this.cuts[i] < 0) {
+      this.toast(p, 'There is a dirt block there. Dig it first.', 'bad');
       return;
     }
     if (this.structAt(x, y)) {
@@ -1104,7 +1131,7 @@ export class Room {
     if (cut < 0) {
       const next = cut + 1;
       this.cuts[i] = next;
-      this.world.heights[i] = next < 0 ? this.baseHeights[i] : digHeight(this.baseHeights[i], next);
+      this.world.heights[i] = this.heightFor(i, next);
       this.addItem(p, 'soil', 1);
       this.toast(p, '+1 Soil', 'good');
       this.dirtyTerrain.add(i);
@@ -1174,7 +1201,7 @@ export class Room {
     if (cut <= -MAX_MOUND) return;
     const next = cut - 1;
     this.cuts[i] = next;
-    this.world.heights[i] = next < 0 ? this.baseHeights[i] : digHeight(this.baseHeights[i], next);
+    this.world.heights[i] = this.heightFor(i, next);
     if (next === 0) this.world.tiles[i] = this.baseTiles[i];
     this.dirtyTerrain.add(i);
     this.refreshWalk(x, y);
@@ -1389,7 +1416,7 @@ export class Room {
     // Open pits, dirt piles and veins stay on the new ground.
     for (let i = 0; i < cuts.length; i++) {
       if (cuts[i] === 0) continue;
-      this.world.heights[i] = digHeight(this.baseHeights[i], cuts[i]);
+      this.world.heights[i] = this.heightFor(i, cuts[i]);
       if (buried.get(i)?.taken) this.world.tiles[i] = TILE_ROCK;
     }
     // Old entities move with the grid...

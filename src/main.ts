@@ -98,7 +98,7 @@ class Game implements GameRef {
     this.renderer.ghost = null;
     this.ui.applyPlacement();
     if (next === 'dig') this.toast('Dig mode: tap the ground near you.', 'info');
-    else if (next === 'fill') this.toast('Fill mode: tap a hole or the grass. Uses 1 soil.', 'info');
+    else if (next === 'fill') this.toast('Fill mode: tap a hole to fill it, or open ground to place a dirt block. Uses 1 soil.', 'info');
     else if (next === 'plant') this.toast('Plant mode: tap open ground. Uses 1 sapling.', 'info');
   }
 
@@ -250,7 +250,11 @@ class Game implements GameRef {
       const rect = this.canvas.getBoundingClientRect();
       this.mouse = { x: e.clientX - rect.left, y: e.clientY - rect.top };
       if (!this.joined) return;
-      this.renderer.hover = this.renderer.screenToTile(this.mouse.x, this.mouse.y);
+      const tile = this.renderer.screenToTile(this.mouse.x, this.mouse.y);
+      // A canopy belongs to its tree: hover the leaves and the tree lights up.
+      // During build/dig the ground tile wins, so the ghost stays on the map.
+      const tree = !this.placement && !this.digMode ? this.renderer.pickTree(this.mouse.x, this.mouse.y) : null;
+      this.renderer.hover = tree ? { x: tree.x, y: tree.y } : tile;
       this.refreshGhost();
       this.updateTooltip();
     });
@@ -339,20 +343,22 @@ class Game implements GameRef {
 
   private pointerAction(clientX: number, clientY: number): void {
     const tile = this.tileAtClient(clientX, clientY);
-    if (!tile) return;
     if (this.placement) {
-      this.tryBuild(tile.x, tile.y);
+      if (tile) this.tryBuild(tile.x, tile.y);
       return;
     }
     if (this.digMode) {
-      this.tryTerrain(tile.x, tile.y);
+      if (tile) this.tryTerrain(tile.x, tile.y);
       return;
     }
-    const node = this.state.nodeAt(tile.x, tile.y);
+    const rect = this.canvas.getBoundingClientRect();
+    const tree = this.renderer.pickTree(clientX - rect.left, clientY - rect.top);
+    const node = tree ?? (tile ? this.state.nodeAt(tile.x, tile.y) : undefined);
     if (node) {
       this.send({ t: 'gather', nodeId: node.id });
       return;
     }
+    if (!tile) return;
     const st = this.state.structureAt(tile.x, tile.y);
     if (st) {
       this.tryOpen(st);
@@ -460,7 +466,8 @@ class Game implements GameRef {
       el.classList.add('hidden');
       return;
     }
-    const node = this.state.nodeAt(tile.x, tile.y);
+    const node =
+      this.renderer.pickTree(this.mouse.x, this.mouse.y) ?? this.state.nodeAt(tile.x, tile.y);
     const st = this.state.structureAt(tile.x, tile.y);
     if (!node && !st) {
       el.classList.add('hidden');
