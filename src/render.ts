@@ -15,6 +15,7 @@ import {
 import type { ClientState } from './state.ts';
 import type { ActInfo, NodeInfo, PlayerInfo } from '../shared/types.ts';
 import { TerrainGL } from './terrainGL.ts';
+import { dayLight } from './daylight.ts';
 import { groveAt, woodAt } from '../shared/worldgen.ts';
 
 const HW = TILE_W / 2;
@@ -38,10 +39,6 @@ const GUST_PART = 0.3;
 const SWAY_CALM = 0.028;
 /** Extra sway added at the top of a gust, in radians. */
 const SWAY_GUST = 0.07;
-/** One full day, in milliseconds of real time. */
-const DAY_MS = 8 * 60 * 1000;
-/** Hour of the day at the start of the cycle. */
-const DAY_START = 9;
 
 const GROUND: Record<number, string[]> = {
   [TILE_WATER]: ['#223f4b', '#26464f', '#2a4b54'],
@@ -86,38 +83,6 @@ function mixRgb(a: [number, number, number], b: [number, number, number], t: num
   return `rgb(${Math.round(a[0] + (b[0] - a[0]) * k)},${Math.round(a[1] + (b[1] - a[1]) * k)},${Math.round(
     a[2] + (b[2] - a[2]) * k,
   )})`;
-}
-
-/** Hour forced by `?hora=22`, for tests. Read once: the join rewrites the URL. */
-const FORCED_HOUR = (() => {
-  const raw = new URLSearchParams(location.search).get('hora');
-  return raw === null ? NaN : Number(raw);
-})();
-
-interface DayLight {
-  /** Multiply color and strength over the whole frame. */
-  tint: string;
-  alpha: number;
-  /** Screen strength: lifts the dark side at night. */
-  liftAlpha: number;
-}
-
-/**
- * Light of the day at `now`. The clock is the wall clock, so every player and
- * every reload sees the same hour. `?hora=22` freezes it for a test.
- */
-function dayLight(now: number): DayLight {
-  const hour = Number.isFinite(FORCED_HOUR)
-    ? ((FORCED_HOUR % 24) + 24) % 24
-    : ((now / DAY_MS) * 24 + DAY_START) % 24;
-  const sun = Math.sin(((hour - 6) / 12) * Math.PI);
-  const night = Math.max(0, Math.min(1, -sun / 0.45));
-  const gold = sun >= 0 ? Math.max(0, 1 - sun / 0.5) : 0;
-  return {
-    tint: night > gold ? 'rgb(58,80,132)' : 'rgb(255,150,70)',
-    alpha: Math.max(night * 0.52, gold * 0.4),
-    liftAlpha: night * 0.12,
-  };
 }
 
 function shade(hex: string, amount: number): string {
@@ -806,7 +771,7 @@ export class Renderer {
     // One sun: the light changes color and strength, never direction, so the
     // long shadows of the ground and of the trees always agree. The tint goes
     // under the gameplay markers, so they stay legible at night.
-    const light = dayLight(Date.now());
+    const light = dayLight();
     if (light.alpha > 0.004) {
       g.save();
       g.globalCompositeOperation = 'multiply';
@@ -822,6 +787,39 @@ export class Renderer {
       g.fillStyle = 'rgb(26,38,66)';
       g.fillRect(0, 0, cw, ch);
       g.restore();
+    }
+
+    // ---------- torch light ----------
+    // Every player carries a torch: a warm pool that cuts through the dark. It
+    // goes after the tint, so the night cannot dim it. At noon there is no pool.
+    const night = light.night;
+    if (night > 0.05) {
+      const r = (95 + 75 * night) * this.camera.zoom;
+      for (const player of this.state.players.values()) {
+        const ip = this.interp.get(player.id);
+        if (!ip) continue;
+        const p = this.worldScreen(ip.x, ip.y);
+        const cy = p.y - 12 * this.camera.zoom;
+        const glow = g.createRadialGradient(p.x, cy, 0, p.x, cy, r);
+        glow.addColorStop(0, `rgba(255,196,120,${(0.5 * night).toFixed(3)})`);
+        glow.addColorStop(0.4, `rgba(255,158,80,${(0.2 * night).toFixed(3)})`);
+        glow.addColorStop(1, 'rgba(255,140,60,0)');
+        g.save();
+        g.globalCompositeOperation = 'screen';
+        g.fillStyle = glow;
+        g.beginPath();
+        g.arc(p.x, cy, r, 0, Math.PI * 2);
+        g.fill();
+        // hot core at the flame: the flame itself sits under the night tint
+        const core = g.createRadialGradient(p.x, cy, 0, p.x, cy, 16 * this.camera.zoom);
+        core.addColorStop(0, `rgba(255,226,160,${(0.55 * night).toFixed(3)})`);
+        core.addColorStop(1, 'rgba(255,190,110,0)');
+        g.fillStyle = core;
+        g.beginPath();
+        g.arc(p.x, cy, 16 * this.camera.zoom, 0, Math.PI * 2);
+        g.fill();
+        g.restore();
+      }
     }
 
     // ---------- gather progress ----------
@@ -3434,6 +3432,28 @@ export class Renderer {
     };
     drawArm(bx - 5.4 * z, shY, hx1, hy1);
     drawArm(bx + 5.4 * z, shY, hx2, hy2);
+
+    // ---------- torch ----------
+    // A short torch in the back hand. The flame is drawn here; the pool of
+    // light around the player is drawn after the night tint.
+    const flick = 0.86 + 0.14 * Math.sin(t * 12.5 + phase * 3.1);
+    const tx = hx1 - 1.2 * z;
+    const ty = hy1 - 1.6 * z;
+    g.strokeStyle = '#6b4a2a';
+    g.lineWidth = 2.1 * z;
+    g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(tx, ty + 4.6 * z);
+    g.lineTo(tx + 1.4 * z, ty - 5.4 * z);
+    g.stroke();
+    g.fillStyle = 'rgba(255,146,54,0.92)';
+    g.beginPath();
+    g.ellipse(tx + 1.4 * z, ty - 7.6 * z, 2.3 * z * flick, 4.1 * z * flick, 0, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = 'rgba(255,230,160,0.95)';
+    g.beginPath();
+    g.ellipse(tx + 1.4 * z, ty - 7 * z, 1.1 * z * flick, 2.3 * z * flick, 0, 0, Math.PI * 2);
+    g.fill();
 
     // tool in the front hand: rises high and comes down on the swing
     if (toolAct) {

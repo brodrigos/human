@@ -25,6 +25,7 @@ import {
 } from '../shared/types.ts';
 import type { ClientState } from './state.ts';
 import { buildIcon, itemIcon } from './icons.ts';
+import { dayHour, dayLight } from './daylight.ts';
 
 export type PanelState = { kind: 'craft' } | { kind: 'build' } | { kind: 'structure'; sid: number };
 
@@ -73,6 +74,11 @@ export class UI {
   private eraDots = document.getElementById('era-dots') as HTMLElement;
   private objectiveEl = document.getElementById('objective-text') as HTMLElement;
   private roomEl = document.getElementById('room-id') as HTMLElement;
+  private clockIcon = document.getElementById('clock-icon') as HTMLElement;
+  private clockTime = document.getElementById('clock-time') as HTMLElement;
+  private clockIconMini = document.getElementById('clock-icon-mini') as HTMLElement;
+  private clockTimeMini = document.getElementById('clock-time-mini') as HTMLElement;
+  private clockAt = 0;
   private connEl = document.getElementById('connection') as HTMLElement;
   private playersEl = document.getElementById('players-list') as HTMLElement;
   private hotbar = document.getElementById('hotbar') as HTMLElement;
@@ -103,6 +109,8 @@ export class UI {
     this.chatInput.addEventListener('blur', () => {
       this.chatInput.style.pointerEvents = 'auto';
     });
+    // The clock is right before the first join, not only after it.
+    this.updateClock(performance.now());
   }
 
   // ---------- fixed events ----------
@@ -263,6 +271,8 @@ export class UI {
     this.objectiveEl.textContent = s.objective;
     this.roomEl.textContent = s.roomId;
 
+    this.updateClock(now);
+
     if (this.eraDots.childElementCount !== 5) {
       this.eraDots.innerHTML = '';
       for (let i = 0; i < 5; i++) this.eraDots.append(h('i'));
@@ -292,6 +302,24 @@ export class UI {
       this.panels.innerHTML = '';
       this.furnaceRefs = null;
     }
+  }
+
+  /** Clock of the world: the sun or the moon, and the hour. */
+  private updateClock(now: number): void {
+    if (now - this.clockAt < 500) return;
+    this.clockAt = now;
+    const hour = dayHour();
+    const hh = Math.floor(hour);
+    const mm = Math.floor((hour - hh) * 60);
+    const text = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+    const night = dayLight().night > 0.5;
+    const icon = night ? '☾' : '☀';
+    this.clockTime.textContent = text;
+    this.clockTimeMini.textContent = text;
+    this.clockIcon.textContent = icon;
+    this.clockIconMini.textContent = icon;
+    this.clockIcon.classList.toggle('moon', night);
+    this.clockIconMini.classList.toggle('moon', night);
   }
 
   private renderPlayers(): void {

@@ -139,6 +139,50 @@ body {
   gap: 10px;
 }
 
+.clock-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: var(--ink-dim);
+}
+
+#clock-icon {
+  font-size: 14px;
+  line-height: 1;
+  color: #e8c46a;
+}
+
+#clock-icon.moon {
+  color: #a9c0e0;
+}
+
+#clock-time {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Small clock for the landscape phone, where the side panel is hidden. */
+#clock-mini {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+#clock-icon-mini {
+  font-size: 14px;
+  line-height: 1;
+  color: #e8c46a;
+}
+
+#clock-icon-mini.moon {
+  color: #a9c0e0;
+}
+
 #room-box .room-line {
   display: flex;
   justify-content: space-between;
@@ -1267,6 +1311,10 @@ kbd {
 @media (max-height: 480px) and (pointer: coarse) {
   #side {
     display: none;
+  }
+
+  #clock-mini {
+    display: flex;
   }
 
   #hud-top {
