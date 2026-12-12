@@ -112,10 +112,30 @@ export class UI {
     btn?.addEventListener('click', () => {
       const url = `${location.origin}${location.pathname}?sala=${encodeURIComponent(this.game.state.roomId)}`;
       const done = (): void => this.toast('Invite link copied. Send it to your friends.', 'good');
+      // A LAN address over http has no navigator.clipboard: copy from a hidden
+      // field instead, and show the link in a prompt if even that fails.
+      const oldWay = (): void => {
+        const field = document.createElement('textarea');
+        field.value = url;
+        field.setAttribute('readonly', '');
+        field.style.position = 'fixed';
+        field.style.top = '-1000px';
+        document.body.appendChild(field);
+        field.select();
+        let ok = false;
+        try {
+          ok = document.execCommand('copy');
+        } catch {
+          ok = false;
+        }
+        field.remove();
+        if (ok) done();
+        else window.prompt('Copy the invite link and send it to your friends:', url);
+      };
       if (navigator.clipboard?.writeText) {
-        navigator.clipboard.writeText(url).then(done, () => this.toast(url));
+        navigator.clipboard.writeText(url).then(done, oldWay);
       } else {
-        this.toast(url);
+        oldWay();
       }
     });
   }

@@ -3,6 +3,9 @@
 export const TICK_HZ = 15;
 export const TICK_MS = 1000 / TICK_HZ;
 
+/** Browser token: lowercase letters, digits and dashes, 8 to 64 chars. */
+export const TOKEN_RE = /^[a-z0-9-]{8,64}$/;
+
 /** Size of one tile diamond in pixels, at zoom 1. */
 export const TILE_W = 64;
 export const TILE_H = 32;

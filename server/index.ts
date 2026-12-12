@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, resolve } from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { TICK_MS } from '../shared/constants.ts';
+import { TICK_MS, TOKEN_RE } from '../shared/constants.ts';
 import type { ClientMsg } from '../shared/types.ts';
 import { Room, clampName, cleanRoom } from './sim.ts';
 
@@ -83,9 +83,9 @@ wss.on('connection', (ws: WebSocket) => {
 
     if (msg.t === 'join') {
       const room = getRoom(String(msg.room ?? 'colonia'));
-      const token = /^[a-z0-9-]{8,64}$/.test(String(msg.token ?? ''))
-        ? String(msg.token)
-        : `guest-${Math.random().toString(36).slice(2, 12)}`;
+      const asked = String(msg.token ?? '');
+      const token = TOKEN_RE.test(asked) ? asked : `guest-${Math.random().toString(36).slice(2, 12)}`;
+      if (token !== asked) console.warn(`[join] bad token from ${String(msg.name ?? '?')}: ${token}`);
       const player = room.addPlayer(token, clampName(msg.name), ws);
       conns.set(ws, { room, playerId: player.id });
       ws.send(JSON.stringify(room.welcomeFor(player)));

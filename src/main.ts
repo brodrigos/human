@@ -1,5 +1,5 @@
 import './style.css';
-import { BUILD_RANGE, DIG_RANGE, INTERACT_RANGE } from '../shared/constants.ts';
+import { BUILD_RANGE, DIG_RANGE, INTERACT_RANGE, TOKEN_RE } from '../shared/constants.ts';
 import { NODES, buildDef, itemName, toolTier } from '../shared/data.ts';
 import {
   TILE_WATER,
@@ -36,7 +36,7 @@ function newToken(): string {
 
 function getToken(): string {
   let token = localStorage.getItem(TOKEN_KEY);
-  if (!token || !/^[a-z0-9-]{8,64}$/.test(token)) {
+  if (!token || !TOKEN_RE.test(token)) {
     token = newToken();
     localStorage.setItem(TOKEN_KEY, token);
   }
