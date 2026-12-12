@@ -26,6 +26,10 @@ Work in progress (v0.1.17). The first phase goes up to copper.
 - **New rules for trees and stones**: cutting a tree gives wood and 3 saplings, but it does not grow back. A planted sapling becomes a new tree. Loose stone and ore do not come back either.
 - Keyboard and mouse on desktop; on iPhone, touch, pinch to zoom and on-screen buttons.
 
+## Unity client (parallel port)
+
+`unity/` holds a Unity 6.7 LTS client that plays the same world as the browser, in the same room: isometric ground, resources, buildings, players, inventory, crafting, building, digging and chat. The browser game is untouched; this is the port to try side by side. Steps to open it, the controls and what is still missing are in `unity/README.md`.
+
 ## Requirements
 
 - Node.js 20 or newer (tested with Node 24).
@@ -185,6 +189,7 @@ The server has the last word: the client only asks for actions and draws the sta
 
 ## Versions
 
+- **v0.1.18** — the wind now moves in two stages: a slow, quiet breeze that never stops, then a short gust a little stronger and faster, then back to the breeze. The trees sway much less than before.
 - **v0.1.17** — the minimap has two turn buttons, clockwise and anti-clockwise, and the middle mouse button drags the map to look around; walking brings the view back. `W A S D` now walk up the screen instead of along the isometric diagonal. A cut tree falls in two phases, and gusts of wind sway the trees.
 - **v0.1.16** — a cut tree now falls: the trunk and crown tip over in half a second and then vanish, leaving the stump. The side of the fall is fixed per tree.
 - **v0.1.15** — trees are much bigger and grow in woods: closed pine woods, old mixed woods and thin stands, with palms on the sand. A placed dirt block lifts the ground, so you can stand on it.

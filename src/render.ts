@@ -30,12 +30,14 @@ const FALL_LEAN = 0.35;
 const FALL_TIP = 0.18;
 /** Angle of the tree when it lies on the ground, in radians. */
 const FALL_ANGLE = 1.45;
-/** Wind cycle: one gust every GUST_MS of real time. */
-const GUST_MS = 7600;
-/** Part of the wind cycle that carries the gust. */
-const GUST_PART = 0.36;
-/** Largest sway of a tree at the top of a gust, in radians. */
-const SWAY_MAX = 0.2;
+/** Wind round: slow air, then a gust, in milliseconds of real time. */
+const WIND_MS = 13000;
+/** Part of the wind round that carries the gust. */
+const GUST_PART = 0.3;
+/** Sway of a tree in slow air, in radians. */
+const SWAY_CALM = 0.028;
+/** Extra sway added at the top of a gust, in radians. */
+const SWAY_GUST = 0.07;
 
 const GROUND: Record<number, string[]> = {
   [TILE_WATER]: ['#223f4b', '#26464f', '#2a4b54'],
@@ -146,7 +148,7 @@ export class Renderer {
   time = 0;
   /** Trees falling right now: id -> cut time and side. */
   private treeFalls = new Map<number, Falling>();
-  /** Wind strength now: 0 in still air, 1 at the top of a gust. */
+  /** Gust strength now: 0 in slow air, 1 at the top of a gust. */
   private wind = 0;
   /** Clock used by the wind, in milliseconds. */
   private windAt = 0;
@@ -1513,19 +1515,20 @@ export class Renderer {
   }
 
   /**
-   * Strength of the wind now: 0 in still air, up to 1 at the top of a gust.
-   * A gust comes every few seconds, builds fast and dies down slowly.
+   * Strength of the gust now: 0 in slow air, up to 1 at the top of a gust.
+   * The slow air never stops moving the trees; a gust comes every few seconds
+   * and swells in and out.
    */
   private updateWind(): void {
-    const u = (this.windAt % GUST_MS) / GUST_MS;
+    const u = (this.windAt % WIND_MS) / WIND_MS;
     if (u >= GUST_PART) {
       this.wind = 0;
       return;
     }
     // Every gust has its own force, so no two look the same.
-    const n = Math.floor(this.windAt / GUST_MS);
-    const force = 0.7 + 0.3 * hashTile(n, n * 7 + 3, 97);
-    this.wind = force * Math.pow(Math.sin((Math.PI * u) / GUST_PART), 0.7);
+    const n = Math.floor(this.windAt / WIND_MS);
+    const force = 0.72 + 0.28 * hashTile(n, n * 7 + 3, 97);
+    this.wind = force * Math.pow(Math.sin((Math.PI * u) / GUST_PART), 0.9);
   }
 
   /**
@@ -1534,18 +1537,25 @@ export class Renderer {
    * each tree also has its own beat and its own stiffness.
    */
   private treeSway(tx: number, ty: number, look: TreeLook): number {
-    if (this.wind < 0.02) return 0;
     const gx = this.state.ox + tx;
     const gy = this.state.oy + ty;
     // Trees further east answer a little later as the gust travels.
     const lag = gx * 0.012 + gy * 0.008;
     const own = hashTile(gx, gy, 89) * 6.283;
     const sec = this.windAt / 1000;
-    const wave =
-      Math.sin(sec * 3.4 - lag * 4 + own) * 0.8 + Math.sin(sec * 5.9 - lag * 3 + own * 1.7) * 0.2;
+    // Slow air: one long, quiet beat that never stops.
+    const slow =
+      Math.sin(sec * 0.85 - lag * 1.2 + own) * 0.72 +
+      Math.sin(sec * 1.7 - lag * 1.6 + own * 1.7) * 0.28;
+    // Gust: a faster beat, mixed in as the gust grows.
+    const fast =
+      Math.sin(sec * 3.3 - lag * 4 + own) * 0.8 + Math.sin(sec * 5.7 - lag * 3 + own * 1.7) * 0.2;
+    const wave = slow * (1 - this.wind) + fast * this.wind;
     // A palm bends far more than a thick pine.
     const bend = look.kind === 3 ? 1.35 : look.kind === 2 ? 0.7 : look.kind === 4 ? 1.15 : 1;
-    return this.wind * SWAY_MAX * wave * bend;
+    const sway = (SWAY_CALM + SWAY_GUST * this.wind) * wave * bend;
+    // Near still: the tree is drawn without a transform, which is cheaper.
+    return Math.abs(sway) < 0.0015 ? 0 : sway;
   }
 
   /**
