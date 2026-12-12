@@ -903,12 +903,18 @@ export class Renderer {
       const rock = n.type === 'stone' || n.type === 'coal' || n.type === 'copper' || n.type === 'iron';
       // Sticks and fiber are too small to read as shadows: they drew thin lines.
       if (!tree && !rock) continue;
+      let rx = 5 * z;
+      if (tree) {
+        // The shadow takes the width of this tree, not of a generic tree.
+        const look = this.treeLook(n.x, n.y);
+        rx = (14 + 3 * look.sizeCls) * z * look.wmul;
+      }
       near.push({
         x: p.x,
-        y: p.y - (tree ? 3 : 2) * z,
-        rx: (tree ? 20 : rock ? 5 : 4) * z,
-        ry: (tree ? 10 : rock ? 3 : 2.5) * z,
-        len: (tree ? 0.75 : rock ? 0.1 : 0.1) * r,
+        y: p.y - 2 * z,
+        rx,
+        ry: rx * 0.42,
+        len: (tree ? 0.6 : 0.08) * r,
       });
     }
     for (const s of this.state.structures.values()) {
@@ -918,42 +924,40 @@ export class Renderer {
       near.push({ x: p.x, y: p.y - 4 * z, rx: 10 * z, ry: 6 * z, len: 0.4 * r });
     }
     near.sort((a, b) => Math.hypot(a.x - t.x, a.y - t.y) - Math.hypot(b.x - t.x, b.y - t.y));
-    const SEG = 12;
+    // No light, no shadow: keep the whole pass inside the torch pool.
+    dg.save();
+    dg.beginPath();
+    dg.arc(t.x, t.y, r, 0, Math.PI * 2);
+    dg.clip();
     for (const o of near.slice(0, 12)) {
       const cdx = o.x - t.x;
       const cdy = o.y - t.y;
       const cd = Math.hypot(cdx, cdy) || 1;
-      const fx = o.x + (cdx / cd) * o.len;
-      const fy = o.y + (cdy / cd) * o.len;
-      const shade = dg.createLinearGradient(o.x, o.y, fx, fy);
+      const ux = cdx / cd;
+      const uy = cdy / cd;
+      // One stretched ellipse per object: it starts at the object's own edge
+      // and runs away from the flame. No circle under the object, no band.
+      const off = o.ry + o.len * 0.5;
+      const cx = o.x + ux * off;
+      const cy = o.y + uy * off;
+      const along = o.ry + o.len * 0.5;
+      const ang = Math.atan2(uy, ux);
+      const shade = dg.createLinearGradient(o.x, o.y, o.x + ux * o.len, o.y + uy * o.len);
       shade.addColorStop(0, `rgba(9,14,30,${(0.55 * night).toFixed(3)})`);
-      shade.addColorStop(1, `rgba(9,14,30,${(0.2 * night).toFixed(3)})`);
+      shade.addColorStop(1, `rgba(9,14,30,${(0.15 * night).toFixed(3)})`);
       // Two passes: a wider, fainter copy softens the edge without ctx.filter,
       // which iOS Safari ignores.
       const cast = (grow: number, alpha: number): void => {
-        const pts: { x: number; y: number }[] = [];
-        const far: { x: number; y: number }[] = [];
-        for (let i = 0; i < SEG; i++) {
-          const a = (i / SEG) * Math.PI * 2;
-          const qx = o.x + Math.cos(a) * o.rx * grow;
-          const qy = o.y + Math.sin(a) * o.ry * grow;
-          pts.push({ x: qx, y: qy });
-          // One direction for the whole silhouette: projecting each point on
-          // its own ray makes the far shape twist and the fill cancel out.
-          far.push({ x: qx + (cdx / cd) * o.len, y: qy + (cdy / cd) * o.len });
-        }
         dg.globalAlpha = alpha;
         dg.fillStyle = shade;
         dg.beginPath();
-        dg.moveTo(pts[0].x, pts[0].y);
-        for (const q of pts) dg.lineTo(q.x, q.y);
-        for (let i = far.length - 1; i >= 0; i--) dg.lineTo(far[i].x, far[i].y);
-        dg.closePath();
+        dg.ellipse(cx, cy, along * grow, o.rx * grow, ang, 0, Math.PI * 2);
         dg.fill();
       };
-      cast(1.12, 0.45);
+      cast(1.18, 0.4);
       cast(1, 1);
     }
+    dg.restore();
     dg.globalAlpha = 1;
 
     g.drawImage(dc, 0, 0, cw, ch);
@@ -1758,12 +1762,17 @@ export class Renderer {
       ctx.setTransform(sdpr, 0, 0, sdpr, 0, 0);
       const prev = this.g;
       const prevNo = this.noShadow;
+      const prevSun = this.sunShadow;
+      // Bake the sun shadow at full strength: a sprite baked at dusk must not
+      // keep a weak shadow all day.
+      this.sunShadow = 1;
       this.g = ctx;
       // A bare sprite leaves its ground shadow out, so the fall can turn the
       // tree without turning the shadow with it.
       this.noShadow = bare;
       this.drawTree({ x: (SPR_W * zb) / 2, y: (SPR_H - 9) * zb }, zb, false, look);
       this.noShadow = prevNo;
+      this.sunShadow = prevSun;
       this.g = prev;
       this.spriteCache.set(key, c);
       spr = c;
