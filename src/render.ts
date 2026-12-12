@@ -181,6 +181,11 @@ export class Renderer {
   private spriteCache = new Map<string, HTMLCanvasElement>();
   /** On while baking a sprite that must not carry its ground shadow. */
   private noShadow = false;
+  /** Flame of the local torch on screen, set while the player is drawn. */
+  private torchAt: { x: number; y: number } | null = null;
+  /** Dark layer of the night, with the torch hole and the shadows. */
+  private darkCanvas: HTMLCanvasElement | null = null;
+  private darkG: CanvasRenderingContext2D | null = null;
   /** Scenery per tile (small plants, logs): built once per world. */
   private scenery: Uint8Array | null = null;
   private sceneryVar = new Uint8Array(0);
@@ -446,6 +451,7 @@ export class Renderer {
     this.cx = cw / 2;
     this.cy = ch / 2;
     this.time += dt;
+    this.torchAt = null;
     this.windAt = performance.now();
     this.updateWind();
 
@@ -769,57 +775,18 @@ export class Renderer {
 
     // ---------- day and night ----------
     // One sun: the light changes color and strength, never direction, so the
-    // long shadows of the ground and of the trees always agree. The tint goes
-    // under the gameplay markers, so they stay legible at night.
+    // long shadows of the ground and of the trees always agree. At night the
+    // frame goes dark and the torch cuts a hole in that dark.
     const light = dayLight();
-    if (light.alpha > 0.004) {
+    if (light.night > 0.02) {
+      this.drawNight(light.night, cw, ch, g);
+    } else if (light.alpha > 0.004) {
       g.save();
       g.globalCompositeOperation = 'multiply';
       g.globalAlpha = light.alpha;
       g.fillStyle = light.tint;
       g.fillRect(0, 0, cw, ch);
       g.restore();
-    }
-    if (light.liftAlpha > 0.004) {
-      g.save();
-      g.globalCompositeOperation = 'screen';
-      g.globalAlpha = light.liftAlpha;
-      g.fillStyle = 'rgb(26,38,66)';
-      g.fillRect(0, 0, cw, ch);
-      g.restore();
-    }
-
-    // ---------- torch light ----------
-    // Every player carries a torch: a warm pool that cuts through the dark. It
-    // goes after the tint, so the night cannot dim it. At noon there is no pool.
-    const night = light.night;
-    if (night > 0.05) {
-      const r = (95 + 75 * night) * this.camera.zoom;
-      for (const player of this.state.players.values()) {
-        const ip = this.interp.get(player.id);
-        if (!ip) continue;
-        const p = this.worldScreen(ip.x, ip.y);
-        const cy = p.y - 12 * this.camera.zoom;
-        const glow = g.createRadialGradient(p.x, cy, 0, p.x, cy, r);
-        glow.addColorStop(0, `rgba(255,196,120,${(0.5 * night).toFixed(3)})`);
-        glow.addColorStop(0.4, `rgba(255,158,80,${(0.2 * night).toFixed(3)})`);
-        glow.addColorStop(1, 'rgba(255,140,60,0)');
-        g.save();
-        g.globalCompositeOperation = 'screen';
-        g.fillStyle = glow;
-        g.beginPath();
-        g.arc(p.x, cy, r, 0, Math.PI * 2);
-        g.fill();
-        // hot core at the flame: the flame itself sits under the night tint
-        const core = g.createRadialGradient(p.x, cy, 0, p.x, cy, 16 * this.camera.zoom);
-        core.addColorStop(0, `rgba(255,226,160,${(0.55 * night).toFixed(3)})`);
-        core.addColorStop(1, 'rgba(255,190,110,0)');
-        g.fillStyle = core;
-        g.beginPath();
-        g.arc(p.x, cy, 16 * this.camera.zoom, 0, Math.PI * 2);
-        g.fill();
-        g.restore();
-      }
     }
 
     // ---------- gather progress ----------
@@ -859,6 +826,145 @@ export class Renderer {
         g.stroke();
       }
     }
+  }
+
+  /**
+   * Night: a dark layer with a hole where the torch burns. The hole flickers
+   * and follows the flame, and every object near it throws a shadow away from
+   * the light. The scene is revealed, not painted over, so the player is never
+   * washed out by their own torch.
+   */
+  private drawNight(night: number, cw: number, ch: number, g: CanvasRenderingContext2D): void {
+    if (!this.darkCanvas) {
+      this.darkCanvas = document.createElement('canvas');
+      this.darkG = this.darkCanvas.getContext('2d');
+    }
+    const dc = this.darkCanvas;
+    const dg = this.darkG;
+    if (!dg) return;
+    if (dc.width !== this.canvas.width || dc.height !== this.canvas.height) {
+      dc.width = this.canvas.width;
+      dc.height = this.canvas.height;
+    }
+    const z = this.camera.zoom;
+    dg.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    dg.clearRect(0, 0, cw, ch);
+    const dark = `rgba(9,14,30,${(0.9 * night).toFixed(3)})`;
+    dg.globalCompositeOperation = 'source-over';
+    dg.fillStyle = dark;
+    dg.fillRect(0, 0, cw, ch);
+
+    const t = this.torchAt ?? { x: this.cx, y: this.cy };
+    // Flicker: two waves that never line up, so the pool never looks frozen.
+    const flick = 1 + 0.06 * Math.sin(this.time * 11.3) + 0.03 * Math.sin(this.time * 23.7 + 1.7);
+    const r = (120 + 70 * night) * z * flick;
+    dg.globalCompositeOperation = 'destination-out';
+    const hole = dg.createRadialGradient(t.x, t.y, 0, t.x, t.y, r);
+    // The center keeps a little darkness: the pool is firelight, not daylight.
+    hole.addColorStop(0, 'rgba(0,0,0,0.82)');
+    hole.addColorStop(0.35, 'rgba(0,0,0,0.7)');
+    hole.addColorStop(0.7, 'rgba(0,0,0,0.3)');
+    hole.addColorStop(1, 'rgba(0,0,0,0)');
+    dg.fillStyle = hole;
+    dg.beginPath();
+    dg.arc(t.x, t.y, r, 0, Math.PI * 2);
+    dg.fill();
+    // A smaller hole for every other torch: a friend at night is not a shadow.
+    for (const player of this.state.players.values()) {
+      if (player.id === this.state.youId) continue;
+      const ip = this.interp.get(player.id);
+      if (!ip) continue;
+      const p = this.worldScreen(ip.x, ip.y);
+      const pr = 70 * z;
+      const small = dg.createRadialGradient(p.x, p.y - 14 * z, 0, p.x, p.y - 14 * z, pr);
+      small.addColorStop(0, 'rgba(0,0,0,0.7)');
+      small.addColorStop(1, 'rgba(0,0,0,0)');
+      dg.fillStyle = small;
+      dg.beginPath();
+      dg.arc(p.x, p.y - 14 * z, pr, 0, Math.PI * 2);
+      dg.fill();
+    }
+
+    // Shadows: the objects near the flame block the light.
+    dg.globalCompositeOperation = 'source-over';
+    const near: { x: number; y: number; w: number; len: number }[] = [];
+    for (const n of this.state.nodes.values()) {
+      if (n.gone) continue;
+      const p = this.tileScreen(n.x, n.y);
+      const dx = p.x - t.x;
+      const dy = p.y - t.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > r + 24 * z || dist < 2) continue;
+      const tree = n.type === 'tree';
+      const rock = n.type === 'stone' || n.type === 'coal' || n.type === 'copper' || n.type === 'iron';
+      near.push({
+        x: p.x,
+        y: p.y - (tree ? 10 : 4) * z,
+        w: (tree ? 26 : rock ? 14 : 8) * z,
+        len: (tree ? 0.7 : rock ? 0.45 : 0.3) * r,
+      });
+    }
+    for (const s of this.state.structures.values()) {
+      const p = this.tileScreen(s.x, s.y);
+      const dist = Math.hypot(p.x - t.x, p.y - t.y);
+      if (dist > r + 24 * z || dist < 2) continue;
+      near.push({ x: p.x, y: p.y - 8 * z, w: 18 * z, len: 0.5 * r });
+    }
+    near.sort((a, b) => Math.hypot(a.x - t.x, a.y - t.y) - Math.hypot(b.x - t.x, b.y - t.y));
+    for (const o of near.slice(0, 12)) {
+      const dx = o.x - t.x;
+      const dy = o.y - t.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      const ux = dx / dist;
+      const uy = dy / dist;
+      const sx = o.x + ux * 2 * z;
+      const sy = o.y + uy * 2 * z;
+      const ex = sx + ux * o.len;
+      const ey = sy + uy * o.len;
+      // A cone, not a bar: the shadow widens as it runs away from the flame.
+      const px = -uy;
+      const py = ux;
+      // Three nested cones give a soft edge without ctx.filter, which iOS
+      // Safari ignores: the shadow would be a hard spike on the phone.
+      const cone = (wide: number, alpha: number): void => {
+        const half = o.w * 0.5 * wide;
+        const far = o.w * 1.1 * wide;
+        const shade = dg.createLinearGradient(sx, sy, ex, ey);
+        shade.addColorStop(0, `rgba(9,14,30,${(alpha * night).toFixed(3)})`);
+        shade.addColorStop(1, `rgba(9,14,30,${(alpha * 0.55 * night).toFixed(3)})`);
+        dg.fillStyle = shade;
+        dg.beginPath();
+        dg.moveTo(sx + px * half, sy + py * half);
+        dg.lineTo(ex + px * far, ey + py * far);
+        dg.lineTo(ex - px * far, ey - py * far);
+        dg.lineTo(sx - px * half, sy - py * half);
+        dg.closePath();
+        dg.fill();
+      };
+      cone(1.5, 0.22);
+      cone(1.15, 0.36);
+      cone(0.8, 0.52);
+    }
+
+    g.drawImage(dc, 0, 0, cw, ch);
+
+    // A warm breath inside the pool: the light is fire, not daylight.
+    const warm = g.createRadialGradient(t.x, t.y, 0, t.x, t.y, r * 0.85);
+    warm.addColorStop(0, `rgba(255,168,86,${(0.3 * night).toFixed(3)})`);
+    warm.addColorStop(1, 'rgba(255,150,70,0)');
+    g.save();
+    g.globalCompositeOperation = 'overlay';
+    g.fillStyle = warm;
+    g.beginPath();
+    g.arc(t.x, t.y, r * 0.85, 0, Math.PI * 2);
+    g.fill();
+    g.globalCompositeOperation = 'screen';
+    g.globalAlpha = 0.1 * night;
+    g.fillStyle = warm;
+    g.beginPath();
+    g.arc(t.x, t.y, r * 0.85, 0, Math.PI * 2);
+    g.fill();
+    g.restore();
   }
 
   /**
@@ -3454,6 +3560,8 @@ export class Renderer {
     g.beginPath();
     g.ellipse(tx + 1.4 * z, ty - 7 * z, 1.1 * z * flick, 2.3 * z * flick, 0, 0, Math.PI * 2);
     g.fill();
+    // The night layer needs the flame on screen: the light follows the hand.
+    if (isYou) this.torchAt = { x: tx + 1.4 * z, y: ty - 7 * z };
 
     // tool in the front hand: rises high and comes down on the swing
     if (toolAct) {

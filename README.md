@@ -189,6 +189,7 @@ The server has the last word: the client only asks for actions and draws the sta
 
 ## Versions
 
+- **v0.1.22** — the torch light flickers, follows the hand, casts shadows from nearby trees and rocks, and no longer washes out the player.
 - **v0.1.21** — the HUD shows the hour with a small sun or moon, the night is much darker, and the player carries a torch that lights the ground around them.
 - **v0.1.20** — one warm sun with soft shadows, waves with foam on the shore, and a day and night cycle of 8 minutes (`?hora=22` freezes the clock).
 - **v0.1.19** — a player on the local network can join: the browser token no longer needs `crypto.randomUUID`, which only exists on https or localhost.

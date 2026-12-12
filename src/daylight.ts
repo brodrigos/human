@@ -27,8 +27,6 @@ export interface DayLight {
   /** Multiply color and strength over the whole frame. */
   tint: string;
   alpha: number;
-  /** Screen strength: lifts the dark side a little at night. */
-  liftAlpha: number;
 }
 
 /** Light of the day at `now`. `?hora=22` freezes the clock for a test. */
@@ -43,6 +41,5 @@ export function dayLight(now = Date.now()): DayLight {
     night,
     tint: night > gold ? 'rgb(58,80,132)' : 'rgb(255,150,70)',
     alpha: Math.max(night * 0.86, gold * 0.4),
-    liftAlpha: night * 0.03,
   };
 }
