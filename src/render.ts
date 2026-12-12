@@ -885,66 +885,73 @@ export class Renderer {
       dg.fill();
     }
 
-    // Shadows: the objects near the flame block the light.
+    // Shadows: the objects near the flame block the light. The shadow is the
+    // silhouette of the object pulled away from the flame, so a round canopy
+    // throws a round shadow, not a rectangle.
     dg.globalCompositeOperation = 'source-over';
-    const near: { x: number; y: number; w: number; len: number }[] = [];
+    const near: { x: number; y: number; rx: number; ry: number; len: number }[] = [];
     for (const n of this.state.nodes.values()) {
       if (n.gone) continue;
       const p = this.tileScreen(n.x, n.y);
-      const dx = p.x - t.x;
-      const dy = p.y - t.y;
-      const dist = Math.hypot(dx, dy);
+      const dist = Math.hypot(p.x - t.x, p.y - t.y);
       if (dist > r + 24 * z || dist < 2) continue;
       const tree = n.type === 'tree';
       const rock = n.type === 'stone' || n.type === 'coal' || n.type === 'copper' || n.type === 'iron';
+      // Sticks and fiber are too small to read as shadows: they drew thin lines.
+      if (!tree && !rock) continue;
       near.push({
         x: p.x,
-        y: p.y - (tree ? 10 : 4) * z,
-        w: (tree ? 26 : rock ? 14 : 8) * z,
-        len: (tree ? 0.7 : rock ? 0.45 : 0.3) * r,
+        y: p.y - 4 * z,
+        rx: (tree ? 20 : rock ? 10 : 6) * z,
+        ry: (tree ? 10 : rock ? 6 : 4) * z,
+        len: (tree ? 0.75 : rock ? 0.5 : 0.35) * r,
       });
     }
     for (const s of this.state.structures.values()) {
       const p = this.tileScreen(s.x, s.y);
       const dist = Math.hypot(p.x - t.x, p.y - t.y);
       if (dist > r + 24 * z || dist < 2) continue;
-      near.push({ x: p.x, y: p.y - 8 * z, w: 18 * z, len: 0.5 * r });
+      near.push({ x: p.x, y: p.y - 5 * z, rx: 12 * z, ry: 8 * z, len: 0.55 * r });
     }
     near.sort((a, b) => Math.hypot(a.x - t.x, a.y - t.y) - Math.hypot(b.x - t.x, b.y - t.y));
+    const SEG = 12;
     for (const o of near.slice(0, 12)) {
-      const dx = o.x - t.x;
-      const dy = o.y - t.y;
-      const dist = Math.hypot(dx, dy) || 1;
-      const ux = dx / dist;
-      const uy = dy / dist;
-      const sx = o.x + ux * 2 * z;
-      const sy = o.y + uy * 2 * z;
-      const ex = sx + ux * o.len;
-      const ey = sy + uy * o.len;
-      // A cone, not a bar: the shadow widens as it runs away from the flame.
-      const px = -uy;
-      const py = ux;
-      // Three nested cones give a soft edge without ctx.filter, which iOS
-      // Safari ignores: the shadow would be a hard spike on the phone.
-      const cone = (wide: number, alpha: number): void => {
-        const half = o.w * 0.5 * wide;
-        const far = o.w * 1.1 * wide;
-        const shade = dg.createLinearGradient(sx, sy, ex, ey);
-        shade.addColorStop(0, `rgba(9,14,30,${(alpha * night).toFixed(3)})`);
-        shade.addColorStop(1, `rgba(9,14,30,${(alpha * 0.55 * night).toFixed(3)})`);
+      const cdx = o.x - t.x;
+      const cdy = o.y - t.y;
+      const cd = Math.hypot(cdx, cdy) || 1;
+      const fx = o.x + (cdx / cd) * o.len;
+      const fy = o.y + (cdy / cd) * o.len;
+      const shade = dg.createLinearGradient(o.x, o.y, fx, fy);
+      shade.addColorStop(0, `rgba(9,14,30,${(0.55 * night).toFixed(3)})`);
+      shade.addColorStop(1, `rgba(9,14,30,${(0.2 * night).toFixed(3)})`);
+      // Two passes: a wider, fainter copy softens the edge without ctx.filter,
+      // which iOS Safari ignores.
+      const cast = (grow: number, alpha: number): void => {
+        const pts: { x: number; y: number }[] = [];
+        const far: { x: number; y: number }[] = [];
+        for (let i = 0; i < SEG; i++) {
+          const a = (i / SEG) * Math.PI * 2;
+          const qx = o.x + Math.cos(a) * o.rx * grow;
+          const qy = o.y + Math.sin(a) * o.ry * grow;
+          pts.push({ x: qx, y: qy });
+          const dx = qx - t.x;
+          const dy = qy - t.y;
+          const d = Math.hypot(dx, dy) || 1;
+          far.push({ x: qx + (dx / d) * o.len, y: qy + (dy / d) * o.len });
+        }
+        dg.globalAlpha = alpha;
         dg.fillStyle = shade;
         dg.beginPath();
-        dg.moveTo(sx + px * half, sy + py * half);
-        dg.lineTo(ex + px * far, ey + py * far);
-        dg.lineTo(ex - px * far, ey - py * far);
-        dg.lineTo(sx - px * half, sy - py * half);
+        dg.moveTo(pts[0].x, pts[0].y);
+        for (const q of pts) dg.lineTo(q.x, q.y);
+        for (let i = far.length - 1; i >= 0; i--) dg.lineTo(far[i].x, far[i].y);
         dg.closePath();
         dg.fill();
       };
-      cone(1.5, 0.22);
-      cone(1.15, 0.36);
-      cone(0.8, 0.52);
+      cast(1.12, 0.45);
+      cast(1, 1);
     }
+    dg.globalAlpha = 1;
 
     g.drawImage(dc, 0, 0, cw, ch);
 
