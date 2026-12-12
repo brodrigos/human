@@ -179,6 +179,8 @@ export class Renderer {
   private shadowMap: Float32Array | null = null;
   /** Baked tree sprites, shared by every tree of the same look. */
   private spriteCache = new Map<string, HTMLCanvasElement>();
+  /** Dark silhouettes of those sprites, for the torch shadow. */
+  private shadowCache = new Map<string, HTMLCanvasElement>();
   /** On while baking a sprite that must not carry its ground shadow. */
   private noShadow = false;
   /** Strength of the sun shadow on the ground: 1 by day, 0 at night. */
@@ -515,6 +517,7 @@ export class Renderer {
       this.colorSeed = -1;
       this.shadowSeed = -1;
       this.spriteCache.clear();
+      this.shadowCache.clear();
       this.scenery = null;
       this.sceneryStamp = -1;
     }
@@ -893,7 +896,15 @@ export class Renderer {
     // silhouette of the object pulled away from the flame, so a round canopy
     // throws a round shadow, not a rectangle.
     dg.globalCompositeOperation = 'source-over';
-    const near: { x: number; y: number; rx: number; ry: number; len: number }[] = [];
+    const near: {
+      x: number;
+      y: number;
+      rx: number;
+      ry: number;
+      len: number;
+      tree?: boolean;
+      look?: TreeLook;
+    }[] = [];
     for (const n of this.state.nodes.values()) {
       if (n.gone) continue;
       const p = this.tileScreen(n.x, n.y);
@@ -903,18 +914,16 @@ export class Renderer {
       const rock = n.type === 'stone' || n.type === 'coal' || n.type === 'copper' || n.type === 'iron';
       // Sticks and fiber are too small to read as shadows: they drew thin lines.
       if (!tree && !rock) continue;
-      let rx = 5 * z;
-      if (tree) {
-        // The shadow takes the width of this tree, not of a generic tree.
-        const look = this.treeLook(n.x, n.y);
-        rx = (14 + 3 * look.sizeCls) * z * look.wmul;
-      }
+      const look = tree ? this.treeLook(n.x, n.y) : undefined;
+      const rx = tree ? (14 + 3 * look!.sizeCls) * z * look!.wmul : 5 * z;
       near.push({
         x: p.x,
         y: p.y - 2 * z,
         rx,
         ry: rx * 0.42,
         len: (tree ? 0.6 : 0.08) * r,
+        tree,
+        look,
       });
     }
     for (const s of this.state.structures.values()) {
@@ -935,27 +944,61 @@ export class Renderer {
       const cd = Math.hypot(cdx, cdy) || 1;
       const ux = cdx / cd;
       const uy = cdy / cd;
-      // One stretched ellipse per object: it starts at the object's own edge
-      // and runs away from the flame. No circle under the object, no band.
-      const off = o.ry + o.len * 0.5;
-      const cx = o.x + ux * off;
-      const cy = o.y + uy * off;
-      const along = o.ry + o.len * 0.5;
+      // A tree throws its own picture: trunk as a line, canopy in its real
+      // shape, stretched away from the flame. No generic ellipse.
+      if (o.tree && o.look) {
+        const spr = this.treeSprite(z, o.look, true);
+        const sil = this.treeShadowSprite(z, o.look);
+        if (spr && sil) {
+          const w = SPR_W * spr.zb;
+          const h = (SPR_H - 9) * spr.zb;
+          // The sprite's up axis points away from the light. Squash it into the
+          // light pool, or the canopy lands in the dark and only a bar shows.
+          // The shadow starts a little past the trunk, so the tree stays lit.
+          const ang = Math.atan2(ux, -uy);
+          const k = Math.min(1, (o.len * 1.15) / h);
+          dg.save();
+          dg.globalAlpha = 0.55 * night;
+          dg.translate(o.x, o.y);
+          dg.rotate(ang);
+          dg.translate(0, -5 * z);
+          dg.scale(0.9, k);
+          dg.drawImage(sil, -w / 2, -h, w, SPR_H * spr.zb);
+          dg.restore();
+          continue;
+        }
+      }
+      if (!o.tree) {
+        // Rock: the same five corners as the stone, small and close to it.
+        const rr = o.rx;
+        const ox = o.x + ux * o.len;
+        const oy = o.y + uy * o.len;
+        dg.globalAlpha = 0.5 * night;
+        dg.fillStyle = '#0a1024';
+        dg.beginPath();
+        dg.moveTo(ox - rr, oy + 1.5 * z);
+        dg.lineTo(ox - rr * 0.75, oy - rr * 0.8);
+        dg.lineTo(ox - rr * 0.1, oy - rr * 1.1);
+        dg.lineTo(ox + rr * 0.7, oy - rr * 0.7);
+        dg.lineTo(ox + rr, oy + 1.5 * z);
+        dg.closePath();
+        dg.fill();
+        continue;
+      }
+      // Structure: a low box, the same footprint as a wall or a door.
       const ang = Math.atan2(uy, ux);
       const shade = dg.createLinearGradient(o.x, o.y, o.x + ux * o.len, o.y + uy * o.len);
       shade.addColorStop(0, `rgba(9,14,30,${(0.55 * night).toFixed(3)})`);
       shade.addColorStop(1, `rgba(9,14,30,${(0.15 * night).toFixed(3)})`);
-      // Two passes: a wider, fainter copy softens the edge without ctx.filter,
-      // which iOS Safari ignores.
-      const cast = (grow: number, alpha: number): void => {
-        dg.globalAlpha = alpha;
-        dg.fillStyle = shade;
-        dg.beginPath();
-        dg.ellipse(cx, cy, along * grow, o.rx * grow, ang, 0, Math.PI * 2);
-        dg.fill();
-      };
-      cast(1.18, 0.4);
-      cast(1, 1);
+      const bw = o.rx * 1.6;
+      const bl = o.ry + o.len;
+      dg.save();
+      dg.globalAlpha = 1;
+      dg.fillStyle = shade;
+      dg.translate(o.x, o.y);
+      dg.rotate(ang);
+      dg.fillRect(-bw / 2, -bl, bw, bl);
+      dg.restore();
     }
     dg.restore();
     dg.globalAlpha = 1;
@@ -1778,6 +1821,29 @@ export class Renderer {
       spr = c;
     }
     return { canvas: spr, zb };
+  }
+
+  /** Dark silhouette of a tree sprite, used as its torch shadow. */
+  private treeShadowSprite(z: number, look: TreeLook): HTMLCanvasElement | null {
+    const zb = Math.round(z * 20) / 20;
+    const sdpr = Math.min(this.dpr, 1.25);
+    const key = `${look.kind}|${look.variant}|${look.sizeCls}|${look.band}|${zb.toFixed(2)}|${sdpr.toFixed(2)}`;
+    const hit = this.shadowCache.get(key);
+    if (hit) return hit;
+    const spr = this.treeSprite(z, look, true);
+    if (!spr) return null;
+    const c = document.createElement('canvas');
+    c.width = spr.canvas.width;
+    c.height = spr.canvas.height;
+    const ctx = c.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(spr.canvas, 0, 0);
+    ctx.globalCompositeOperation = 'source-in';
+    ctx.fillStyle = '#0a1024';
+    ctx.fillRect(0, 0, c.width, c.height);
+    if (this.shadowCache.size > 140) this.shadowCache.clear();
+    this.shadowCache.set(key, c);
+    return c;
   }
 
   /**

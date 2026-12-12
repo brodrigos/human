@@ -189,6 +189,7 @@ The server has the last word: the client only asks for actions and draws the sta
 
 ## Versions
 
+- **v0.1.24** — the torch shadow uses the real shape of each tree: a trunk line and the canopy silhouette, stretched away from the flame.
 - **v0.1.23** — the torch shadow follows the shape of the object: a round tree canopy throws a round shadow, not a rectangle.
 - **v0.1.22** — the torch light flickers, follows the hand, casts shadows from nearby trees and rocks, and no longer washes out the player.
 - **v0.1.21** — the HUD shows the hour with a small sun or moon, the night is much darker, and the player carries a torch that lights the ground around them.

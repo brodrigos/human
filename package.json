@@ -1,7 +1,7 @@
 {
   "name": "human",
   "private": true,
-  "version": "0.1.23",
+  "version": "0.1.24",
   "type": "module",
   "description": "human — co-op top-down sandbox of gathering, crafting and building.",
   "scripts": {
