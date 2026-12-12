@@ -53,6 +53,8 @@ class Game implements GameRef {
   private touchPoints = new Map<number, { x: number; y: number }>();
   private touchStart: { id: number; x: number; y: number; t: number } | null = null;
   private pinch: { dist: number; zoom: number } | null = null;
+  /** Middle-mouse drag: last screen point of the drag. */
+  private panning: { x: number; y: number } | null = null;
 
   constructor() {
     this.canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -109,9 +111,9 @@ class Game implements GameRef {
   }
 
   /** Turns the map view by 90°. It only changes the view, not the world. */
-  rotateView(): void {
+  rotateView(step = 1): void {
     if (!this.joined) return;
-    this.renderer.rotate();
+    this.renderer.rotate(step);
     this.ui.redrawMinimap();
   }
 
@@ -266,6 +268,10 @@ class Game implements GameRef {
     });
 
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    // A middle click must not start the browser's auto-scroll.
+    this.canvas.addEventListener('mousedown', (e) => {
+      if (e.button === 1) e.preventDefault();
+    });
 
     this.canvas.addEventListener('pointerdown', (e) => {
       if (!this.joined) return;
@@ -289,6 +295,17 @@ class Game implements GameRef {
         }
         return;
       }
+      if (e.button === 1) {
+        e.preventDefault();
+        this.panning = { x: e.clientX, y: e.clientY };
+        this.canvas.classList.add('panning');
+        try {
+          this.canvas.setPointerCapture(e.pointerId);
+        } catch {
+          /* capture is optional */
+        }
+        return;
+      }
       if (e.button === 2) {
         this.gotoAt(e.clientX, e.clientY);
         return;
@@ -297,7 +314,21 @@ class Game implements GameRef {
       this.pointerAction(e.clientX, e.clientY);
     });
 
+    const endPan = (): void => {
+      if (!this.panning) return;
+      this.panning = null;
+      this.canvas.classList.remove('panning');
+    };
+    this.canvas.addEventListener('pointerup', endPan);
+    this.canvas.addEventListener('pointercancel', endPan);
+    window.addEventListener('blur', endPan);
+
     this.canvas.addEventListener('pointermove', (e) => {
+      if (this.panning) {
+        this.renderer.panBy(e.clientX - this.panning.x, e.clientY - this.panning.y);
+        this.panning = { x: e.clientX, y: e.clientY };
+        return;
+      }
       if (e.pointerType !== 'touch') return;
       if (!this.touchPoints.has(e.pointerId)) return;
       this.touchPoints.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -576,6 +607,12 @@ class Game implements GameRef {
     if (len > 0) {
       x /= len;
       y /= len;
+      // Walking brings the view back to the character.
+      if (this.renderer.detached) this.renderer.recenter();
+      // The keys point at the screen, not at the map: W walks up the screen.
+      const d = this.renderer.screenDir(x, y);
+      x = d.x;
+      y = d.y;
     }
     if (x === this.lastSent.x && y === this.lastSent.y) return;
     if (now - this.moveSentAt < 60) return;

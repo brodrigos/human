@@ -37,7 +37,8 @@ export interface GameRef {
   setPlacement(kind: string | null): void;
   setDigMode(mode: 'dig' | 'fill' | 'plant' | null): void;
   toggleBoat(): void;
-  rotateView(): void;
+  /** Turns the view by 90° steps: 1 clockwise, -1 anti-clockwise. */
+  rotateView(step?: number): void;
   /** View rotation in 90° steps (0..3). */
   viewRotation(): number;
   setPanel(panel: PanelState | null): void;
@@ -148,7 +149,7 @@ export class UI {
   }
 
   private touchSetup(): void {
-    document.querySelectorAll<HTMLButtonElement>('#touch-actions [data-act]').forEach((btn) => {
+    document.querySelectorAll<HTMLButtonElement>('[data-act]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const act = btn.dataset.act;
         if (act === 'craft') this.game.setPanel(this.game.panel?.kind === 'craft' ? null : { kind: 'craft' });
@@ -158,6 +159,8 @@ export class UI {
         else if (act === 'plant') this.game.setDigMode('plant');
         else if (act === 'boat') this.game.toggleBoat();
         else if (act === 'rotate') this.game.rotateView();
+        else if (act === 'rotate-cw') this.game.rotateView(1);
+        else if (act === 'rotate-ccw') this.game.rotateView(-1);
         else if (act === 'chat') {
           const app = document.getElementById('app');
           const open = app?.classList.toggle('chat-open');

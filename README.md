@@ -2,7 +2,7 @@
 
 Co-op top-down sandbox: one shared map, a few friends, and almost nothing in your hands. The server owns the world; everyone plays in the same persistent room, gathers resources, crafts tools, builds a base, and digs the ground looking for ore.
 
-Work in progress (v0.1.16). The first phase goes up to copper.
+Work in progress (v0.1.17). The first phase goes up to copper.
 
 ![player digging near coal seams](docs/captura.png)
 
@@ -12,7 +12,8 @@ Work in progress (v0.1.16). The first phase goes up to copper.
 - **Islands and sea**: deep ocean separates the lands. You can only reach the islands by boat; on foot the water blocks you.
 - **Biomes**: open plains, forests, deserts and mountain ranges. Each region is large and has its own ground color and resources.
 - **Mountain ranges** with rock walls, snow peaks and very high ground, already made with caves inside them in mind.
-- **Turn the map view** by 90° with `Q` or the **Rotate** button. The world does not change; only the view turns. The minimap turns with it.
+- **Turn the map view** by 90° with `Q`, the **Rotate** button, or the two arrows under the minimap (clockwise and anti-clockwise). The world does not change; only the view turns. The minimap turns with it.
+- **Drag the map** with the middle mouse button to look around the explored land. The character keeps walking; moving with `W A S D` brings the view back to it.
 - World generated with continuous relief, coast, plains, forests, deserts, hills and rock.
 - Several players in the same room, with an invite link, chat and a world saved on disk.
 - Resource gathering with animation, tools and work time.
@@ -101,7 +102,7 @@ When the game opens, type a name and a room. Use the **Copy invite** button to s
 
 | Control | Action |
 | --- | --- |
-| `W A S D` or arrows | Walk |
+| `W A S D` or arrows | Walk (up goes up the screen, also after a view turn) |
 | Right click | Walk to a point |
 | Left click | Gather resource · use building |
 | Wheel | Zoom |
@@ -184,6 +185,7 @@ The server has the last word: the client only asks for actions and draws the sta
 
 ## Versions
 
+- **v0.1.17** — the minimap has two turn buttons, clockwise and anti-clockwise, and the middle mouse button drags the map to look around; walking brings the view back. `W A S D` now walk up the screen instead of along the isometric diagonal. A cut tree falls in two phases, and gusts of wind sway the trees.
 - **v0.1.16** — a cut tree now falls: the trunk and crown tip over in half a second and then vanish, leaving the stump. The side of the fall is fixed per tree.
 - **v0.1.15** — trees are much bigger and grow in woods: closed pine woods, old mixed woods and thin stands, with palms on the sand. A placed dirt block lifts the ground, so you can stand on it.
 - **v0.1.14** — the fill tool now works on open grass: it drops a dirt block, up to 2 high. Dig a block to get the soil back.

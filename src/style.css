@@ -200,6 +200,38 @@ body {
   border: 1px solid var(--line);
 }
 
+#map-buttons {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+#map-buttons button {
+  flex: 1;
+  background: rgba(239, 231, 214, 0.06);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 15px;
+  line-height: 1;
+  padding: 6px 0;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background 120ms;
+}
+
+#map-buttons button:hover {
+  background: rgba(239, 231, 214, 0.14);
+}
+
+#map-buttons button:active {
+  background: rgba(217, 164, 65, 0.28);
+}
+
+#game.panning {
+  cursor: grabbing;
+}
+
 #players-list {
   display: flex;
   flex-wrap: wrap;

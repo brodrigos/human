@@ -23,7 +23,19 @@ const HH = TILE_H / 2;
 const SPR_W = 132;
 const SPR_H = 200;
 /** Length of the fall of a cut tree, in milliseconds of real time. */
-const FALL_MS = 500;
+const FALL_MS = 1000;
+/** Part of the fall where the cut tree only leans and trembles. */
+const FALL_LEAN = 0.35;
+/** Lean at the end of that first part, in radians. */
+const FALL_TIP = 0.18;
+/** Angle of the tree when it lies on the ground, in radians. */
+const FALL_ANGLE = 1.45;
+/** Wind cycle: one gust every GUST_MS of real time. */
+const GUST_MS = 7600;
+/** Part of the wind cycle that carries the gust. */
+const GUST_PART = 0.36;
+/** Largest sway of a tree at the top of a gust, in radians. */
+const SWAY_MAX = 0.2;
 
 const GROUND: Record<number, string[]> = {
   [TILE_WATER]: ['#223f4b', '#26464f', '#2a4b54'],
@@ -134,9 +146,15 @@ export class Renderer {
   time = 0;
   /** Trees falling right now: id -> cut time and side. */
   private treeFalls = new Map<number, Falling>();
+  /** Wind strength now: 0 in still air, 1 at the top of a gust. */
+  private wind = 0;
+  /** Clock used by the wind, in milliseconds. */
+  private windAt = 0;
   camera = { x: 48, y: 48, zoom: 1.15, pitch: 1 };
   /** View rotation in 90° steps: 0..3. */
   private rot = 0;
+  /** On when the view is dragged away: the camera stops following. */
+  private freeCam = false;
   hover: { x: number; y: number } | null = null;
   ghost: { kind: string; x: number; y: number; valid: boolean } | null = null;
   private interp = new Map<string, RPoint>();
@@ -158,6 +176,8 @@ export class Renderer {
   private shadowMap: Float32Array | null = null;
   /** Baked tree sprites, shared by every tree of the same look. */
   private spriteCache = new Map<string, HTMLCanvasElement>();
+  /** On while baking a sprite that must not carry its ground shadow. */
+  private noShadow = false;
   /** Scenery per tile (small plants, logs): built once per world. */
   private scenery: Uint8Array | null = null;
   private sceneryVar = new Uint8Array(0);
@@ -228,6 +248,32 @@ export class Renderer {
   /** Current view rotation in 90° steps (0..3). */
   get rotation(): number {
     return this.rot;
+  }
+
+  /** True while the view is dragged away from the character. */
+  get detached(): boolean {
+    return this.freeCam;
+  }
+
+  /**
+   * Drags the view by a screen delta (middle mouse button). The character keeps
+   * walking, but the camera stops following until the player moves again.
+   */
+  panBy(dx: number, dy: number): void {
+    if (!this.state.tiles.length) return;
+    const z = this.camera.zoom;
+    // Screen delta -> world offset, undoing the view turn.
+    const u = (dx / (HW * z) + dy / (HH * z)) / 2;
+    const v = (dy / (HH * z) - dx / (HW * z)) / 2;
+    const d = this.unturn(u, v);
+    this.freeCam = true;
+    this.camera.x = Math.max(0, Math.min(this.state.w - 1, this.camera.x - d.x));
+    this.camera.y = Math.max(0, Math.min(this.state.h - 1, this.camera.y - d.y));
+  }
+
+  /** Back to the character: the camera follows again. */
+  recenter(): void {
+    this.freeCam = false;
   }
 
   /** World offset -> projected offset, turned by the current view rotation. */
@@ -310,6 +356,17 @@ export class Renderer {
     return { x: this.cx + (d.x - d.y) * HW * z, y: this.cy + (d.x + d.y) * HH * z - this.hpxAt(x, y) };
   }
 
+  /**
+   * Turns a screen direction into a world direction: `sx` is right and `sy` is
+   * down. It walks the isometric axes and the view turn, so `W` goes up the
+   * screen and not along a diagonal.
+   */
+  screenDir(sx: number, sy: number): RPoint {
+    const d = this.unturn((sx + sy) / 2, (sy - sx) / 2);
+    const len = Math.hypot(d.x, d.y) || 1;
+    return { x: d.x / len, y: d.y / len };
+  }
+
   /** Converts screen coordinates (CSS px) to a tile, taking the relief into account. */
   screenToTile(px: number, py: number): { x: number; y: number } {
     const z = this.camera.zoom;
@@ -386,6 +443,8 @@ export class Renderer {
     this.cx = cw / 2;
     this.cy = ch / 2;
     this.time += dt;
+    this.windAt = performance.now();
+    this.updateWind();
 
     // Terrain on its own layer: a minimal blur when compositing hides the seams
     // between tiles and gives the ground a painted texture, not a grid.
@@ -396,9 +455,9 @@ export class Renderer {
 
     if (!this.state.tiles.length) return;
 
-    // The camera follows the character smoothly.
+    // The camera follows the character smoothly, unless the view was dragged.
     const you = this.state.you();
-    if (you) {
+    if (you && !this.freeCam) {
       const target = this.interp.get(you.id) ?? { x: you.x, y: you.y };
       if (!this.focused) {
         this.camera.x = target.x;
@@ -1264,6 +1323,7 @@ export class Renderer {
 
   /** Draws a soft ground shadow for an object. */
   private shadow(sx: number, sy: number, rx: number, ry: number): void {
+    if (this.noShadow) return;
     const g = this.g;
     g.fillStyle = 'rgba(18,24,14,0.26)';
     g.beginPath();
@@ -1284,7 +1344,7 @@ export class Renderer {
     const p = this.tileScreen(tx, ty);
     switch (type) {
       case 'tree':
-        this.drawTreeSprite(p, z, gone, this.treeLook(tx, ty), fall);
+        this.drawTreeSprite(tx, ty, p, z, gone, this.treeLook(tx, ty), fall);
         break;
       case 'stone':
         this.drawRock(p, z, gone, ['#8f8c82', '#a19e93', '#6f6d63'], seed, 0.7);
@@ -1427,16 +1487,65 @@ export class Renderer {
 
   /**
    * Angle and opacity of a falling tree, or null when the fall is over. The
-   * tree speeds up as it goes, like a real fall, and takes half a second.
+   * fall has two parts: first the cut tree leans a little and trembles where
+   * it stands, then it gives way and drops all at once. One second in total.
    */
   private treeFall(id: number): FallPose | null {
     const f = this.treeFalls.get(id);
     if (!f) return null;
     const k = (performance.now() - f.at) / FALL_MS;
     if (k >= 1) return null;
-    const angle = f.dir * 1.45 * k * k;
-    const alpha = k < 0.85 ? 1 : 1 - (k - 0.85) / 0.15;
+    let angle: number;
+    if (k < FALL_LEAN) {
+      // First part: a small lean with a shiver that fades out.
+      const u = k / FALL_LEAN;
+      const ease = 1 - (1 - u) * (1 - u) * (1 - u);
+      const tremble = Math.sin(u * 15) * 0.03 * (1 - u);
+      angle = f.dir * (FALL_TIP * ease + tremble);
+    } else {
+      // Second part: the tree gives way and the drop speeds up. It lies flat
+      // at 90% of the fall, then fades out in the last tenth of a second.
+      const u = Math.min(1, (k - FALL_LEAN) / (0.9 - FALL_LEAN));
+      angle = f.dir * (FALL_TIP + (FALL_ANGLE - FALL_TIP) * u * u);
+    }
+    const alpha = k < 0.9 ? 1 : Math.max(0, 1 - (k - 0.9) / 0.1);
     return { angle, alpha };
+  }
+
+  /**
+   * Strength of the wind now: 0 in still air, up to 1 at the top of a gust.
+   * A gust comes every few seconds, builds fast and dies down slowly.
+   */
+  private updateWind(): void {
+    const u = (this.windAt % GUST_MS) / GUST_MS;
+    if (u >= GUST_PART) {
+      this.wind = 0;
+      return;
+    }
+    // Every gust has its own force, so no two look the same.
+    const n = Math.floor(this.windAt / GUST_MS);
+    const force = 0.7 + 0.3 * hashTile(n, n * 7 + 3, 97);
+    this.wind = force * Math.pow(Math.sin((Math.PI * u) / GUST_PART), 0.7);
+  }
+
+  /**
+   * How much one tree leans in the wind right now, in radians around its foot.
+   * The gust crosses the wood, so a stand of trees does not move as one block;
+   * each tree also has its own beat and its own stiffness.
+   */
+  private treeSway(tx: number, ty: number, look: TreeLook): number {
+    if (this.wind < 0.02) return 0;
+    const gx = this.state.ox + tx;
+    const gy = this.state.oy + ty;
+    // Trees further east answer a little later as the gust travels.
+    const lag = gx * 0.012 + gy * 0.008;
+    const own = hashTile(gx, gy, 89) * 6.283;
+    const sec = this.windAt / 1000;
+    const wave =
+      Math.sin(sec * 3.4 - lag * 4 + own) * 0.8 + Math.sin(sec * 5.9 - lag * 3 + own * 1.7) * 0.2;
+    // A palm bends far more than a thick pine.
+    const bend = look.kind === 3 ? 1.35 : look.kind === 2 ? 0.7 : look.kind === 4 ? 1.15 : 1;
+    return this.wind * SWAY_MAX * wave * bend;
   }
 
   /**
@@ -1444,10 +1553,14 @@ export class Renderer {
    * by pixels; every tree with the same look shares one canvas. The foot of
    * the tree sits at (SPR_W/2, SPR_H-9) inside it.
    */
-  private treeSprite(z: number, look: TreeLook): { canvas: HTMLCanvasElement; zb: number } | null {
+  private treeSprite(
+    z: number,
+    look: TreeLook,
+    bare = false,
+  ): { canvas: HTMLCanvasElement; zb: number } | null {
     const zb = Math.round(z * 20) / 20;
     const sdpr = Math.min(this.dpr, 1.25);
-    const key = `${look.kind}|${look.variant}|${look.sizeCls}|${look.band}|${zb.toFixed(2)}|${sdpr.toFixed(2)}`;
+    const key = `${look.kind}|${look.variant}|${look.sizeCls}|${look.band}|${zb.toFixed(2)}|${sdpr.toFixed(2)}|${bare ? 'b' : 's'}`;
     let spr = this.spriteCache.get(key);
     if (!spr) {
       if (this.spriteCache.size > 140) this.spriteCache.clear();
@@ -1460,8 +1573,13 @@ export class Renderer {
       if (!ctx) return null;
       ctx.setTransform(sdpr, 0, 0, sdpr, 0, 0);
       const prev = this.g;
+      const prevNo = this.noShadow;
       this.g = ctx;
+      // A bare sprite leaves its ground shadow out, so the fall can turn the
+      // tree without turning the shadow with it.
+      this.noShadow = bare;
       this.drawTree({ x: (SPR_W * zb) / 2, y: (SPR_H - 9) * zb }, zb, false, look);
+      this.noShadow = prevNo;
       this.g = prev;
       this.spriteCache.set(key, c);
       spr = c;
@@ -1476,6 +1594,8 @@ export class Renderer {
    * on the first frame.
    */
   private drawTreeSprite(
+    tx: number,
+    ty: number,
     p: RPoint,
     z: number,
     gone: boolean,
@@ -1485,7 +1605,7 @@ export class Renderer {
     const g = this.g;
     if (fall) {
       this.drawTree(p, z, true, look);
-      const spr = this.treeSprite(z, look);
+      const spr = this.treeSprite(z, look, true);
       g.save();
       g.globalAlpha = fall.alpha;
       g.translate(p.x, p.y);
@@ -1500,7 +1620,10 @@ export class Renderer {
           SPR_H * spr.zb,
         );
       } else {
+        const prevNo = this.noShadow;
+        this.noShadow = true;
         this.drawTree(p, z, false, look);
+        this.noShadow = prevNo;
       }
       g.restore();
       return;
@@ -1509,18 +1632,43 @@ export class Renderer {
       this.drawTree(p, z, true, look);
       return;
     }
+    // A gust of wind rocks the standing tree around its foot.
+    const sway = this.treeSway(tx, ty, look);
     const spr = this.treeSprite(z, look);
     if (!spr) {
+      if (!sway) {
+        this.drawTree(p, z, false, look);
+        return;
+      }
+      g.save();
+      g.translate(p.x, p.y);
+      g.rotate(sway);
+      g.translate(-p.x, -p.y);
       this.drawTree(p, z, false, look);
+      g.restore();
       return;
     }
+    if (!sway) {
+      g.drawImage(
+        spr.canvas,
+        p.x - (SPR_W * spr.zb) / 2,
+        p.y - (SPR_H - 9) * spr.zb,
+        SPR_W * spr.zb,
+        SPR_H * spr.zb,
+      );
+      return;
+    }
+    g.save();
+    g.translate(p.x, p.y);
+    g.rotate(sway);
     g.drawImage(
       spr.canvas,
-      p.x - (SPR_W * spr.zb) / 2,
-      p.y - (SPR_H - 9) * spr.zb,
+      -(SPR_W * spr.zb) / 2,
+      -(SPR_H - 9) * spr.zb,
       SPR_W * spr.zb,
       SPR_H * spr.zb,
     );
+    g.restore();
   }
 
   /** One piece of scenery: no collision, nothing to gather. */
@@ -1761,9 +1909,22 @@ export class Renderer {
     for (const n of this.state.nodes.values()) {
       if (n.type !== 'tree' || n.gone) continue;
       const p = this.tileScreen(n.x, n.y);
-      if (px < p.x - 76 * z || px > p.x + 76 * z) continue;
-      if (py > p.y + 5 * z || py < p.y - 205 * z) continue;
       const look = this.treeLook(n.x, n.y);
+      // A gust rocks the crown: test the point in the tree's own frame, or a
+      // click on the bent crown misses it.
+      const sway = this.treeSway(n.x, n.y, look);
+      let px2 = px;
+      let py2 = py;
+      if (sway) {
+        const dx = px - p.x;
+        const dy = py - p.y;
+        const c = Math.cos(-sway);
+        const sn = Math.sin(-sway);
+        px2 = p.x + dx * c - dy * sn;
+        py2 = p.y + dx * sn + dy * c;
+      }
+      if (px2 < p.x - 76 * z || px2 > p.x + 76 * z) continue;
+      if (py2 > p.y + 5 * z || py2 < p.y - 205 * z) continue;
       const kind = look.kind;
       const wm = look.wmul;
       const hm = look.hmul;
@@ -1813,10 +1974,10 @@ export class Renderer {
         rx = 22 * z * s * wm;
         ry = 22 * z * s * hm;
       }
-      const inCrown = ((px - (p.x + lean)) / rx) ** 2 + ((py - (p.y - cy)) / ry) ** 2 <= 1;
+      const inCrown = ((px2 - (p.x + lean)) / rx) ** 2 + ((py2 - (p.y - cy)) / ry) ** 2 <= 1;
       const trunkX = p.x + lean * (kind === 3 ? 0.5 : 0.4);
       const inTrunk =
-        Math.abs(px - trunkX) <= (kind === 3 ? 3.5 : 4.5) * z && py >= p.y - cy && py <= p.y + 4 * z;
+        Math.abs(px2 - trunkX) <= (kind === 3 ? 3.5 : 4.5) * z && py2 >= p.y - cy && py2 <= p.y + 4 * z;
       if (!inCrown && !inTrunk) continue;
       const d = this.depthAt(n.x, n.y);
       if (d > bestDepth) {

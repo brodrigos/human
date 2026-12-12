@@ -38,6 +38,20 @@
         </div>
         <div class="hud-card" id="minimap-card">
           <canvas id="minimap" width="200" height="200"></canvas>
+          <div id="map-buttons">
+            <button
+              type="button"
+              data-act="rotate-ccw"
+              title="Turn the map anti-clockwise"
+              aria-label="Turn the map anti-clockwise"
+            >↺</button>
+            <button
+              type="button"
+              data-act="rotate-cw"
+              title="Turn the map clockwise"
+              aria-label="Turn the map clockwise"
+            >↻</button>
+          </div>
           <div id="players-list"></div>
         </div>
       </aside>
@@ -94,7 +108,8 @@
             <li><kbd>R</kbd><span>Fill a hole or place a dirt block (costs soil)</span></li>
             <li><kbd>P</kbd><span>Plant a sapling (costs 1 sapling)</span></li>
             <li><kbd>V</kbd><span>Get in / out of the boat (needs a boat)</span></li>
-            <li><kbd>Q</kbd><span>Turn the map view 90°</span></li>
+            <li><kbd>Q</kbd><span>Turn the map view 90° (or use the minimap buttons)</span></li>
+            <li><kbd>Middle drag</kbd><span>Drag the map to look around (walk to come back)</span></li>
             <li><kbd>Enter</kbd><span>Chat</span></li>
             <li><kbd>Esc</kbd><span>Close / cancel</span></li>
           </ul>
