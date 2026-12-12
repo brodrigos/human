@@ -189,6 +189,7 @@ The server has the last word: the client only asks for actions and draws the sta
 
 ## Versions
 
+- **v0.1.19** — a player on the local network can join: the browser token no longer needs `crypto.randomUUID`, which only exists on https or localhost.
 - **v0.1.18** — the wind now moves in two stages: a slow, quiet breeze that never stops, then a short gust a little stronger and faster, then back to the breeze. The trees sway much less than before.
 - **v0.1.17** — the minimap has two turn buttons, clockwise and anti-clockwise, and the middle mouse button drags the map to look around; walking brings the view back. `W A S D` now walk up the screen instead of along the isometric diagonal. A cut tree falls in two phases, and gusts of wind sway the trees.
 - **v0.1.16** — a cut tree now falls: the trunk and crown tip over in half a second and then vanish, leaving the stump. The side of the fall is fixed per tree.
