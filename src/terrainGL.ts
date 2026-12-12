@@ -193,8 +193,10 @@ float sunShadow(vec2 p, float e0) {
     float eq = bed(p + SUN * t);
     float over = eq - (e0 + t * SUN_TAN);
     if (over > 0.0) {
-      sh = min(sh, 1.0 - clamp(over * 7.0, 0.0, 1.0));
-      if (sh < 0.25) break;
+      // Penumbra: a hill close to the point shades hard, a far ridge soft.
+      float pen = 0.18 + t * 0.05;
+      sh = min(sh, 1.0 - smoothstep(0.0, pen, over));
+      if (sh < 0.2) break;
     }
   }
   return sh;
@@ -241,14 +243,21 @@ void main() {
   // became roof tiles; loose noise became static.
   float w1 = vnoise(vec2(p.x * 2.6 - uTime * 0.22, p.y * 5.2 + uTime * 0.12));
   float w2 = vnoise(vec2(p.x * 6.5 + uTime * 0.30, p.y * 3.0 - uTime * 0.18));
-  water += (w1 - 0.5) * 0.038 + (w2 - 0.5) * 0.024;
+  // Long swell that runs to the shore: the water reads as moving, not as noise.
+  float swell = sin(dot(p, vec2(0.85, 0.4)) * 3.2 - uTime * 1.05);
+  water += (w1 - 0.5) * 0.038 + (w2 - 0.5) * 0.024 + swell * 0.016;
   // glitter: only the high crest catches sun
   water += smoothstep(0.66, 0.98, w1) * 0.045;
-  // foam: thin band that moves with the swell, not a one-tile blur
+  // foam: a bright line at the waterline, plus a fainter line that runs in
   float wob = band * 0.75 * sin(uTime * 1.6 + p.x * 2.4 + p.y * 1.9);
-  float foam = 1.0 - smoothstep(band * 0.15, band, inland + wob);
+  float shore = inland + wob;
+  float foam = 1.0 - smoothstep(band * 0.12, band, shore);
   foam *= 0.55 + 0.45 * sin(uTime * 2.1 + p.x * 4.0 + p.y * 3.0);
-  water = mix(water, vec3(0.90, 0.95, 0.94), clamp(foam, 0.0, 0.7) * 0.75);
+  water = mix(water, vec3(0.94, 0.98, 0.97), clamp(foam, 0.0, 0.8) * 0.85);
+  // second line, further out: it fades as it reaches the beach
+  float outer = smoothstep(band * 0.9, band * 1.6, shore) * (1.0 - smoothstep(band * 1.8, band * 3.0, shore));
+  outer *= 0.5 + 0.5 * sin(uTime * 1.25 + p.x * 1.7 + p.y * 1.1);
+  water = mix(water, vec3(0.88, 0.95, 0.95), clamp(outer, 0.0, 0.5) * 0.5);
   // contact shadow: water darkens in the last thread before the sand
   water *= 1.0 - (1.0 - smoothstep(0.0, band, inland)) * 0.07;
 
@@ -265,14 +274,18 @@ void main() {
   float heapM = smoothstep(0.15, 0.85, heap);
   vec3 nFlat = normalize(vec3(-ex, -ey, 1.0));
   float diff = max(dot(mix(n, nFlat, heapM), l), 0.0);
-  float lit = 0.46 + 0.7 * diff * mix(0.7, 1.0, sunShadow(p, e));
+  // One sun, two colors: warm light on the lit side, blue sky in the shadow.
+  // The shadow is not just darker; it is cooler, which reads as open air.
+  float sh = sunShadow(p, e);
+  vec3 lightCol = vec3(0.52, 0.58, 0.66) + vec3(1.0, 0.93, 0.80) * 0.55 * diff * mix(0.5, 1.0, sh);
+  float lit = 1.0;
   // high slopes get a drier, lighter tone
   lit *= 1.0 + (e - 0.5) * 0.2 * (1.0 - heapM);
   // soft occlusion in pits: the terrain gains volume where it sinks
   float avg = (bed(p + vec2(1.0, 0.0)) + bed(p - vec2(1.0, 0.0)) +
                bed(p + vec2(0.0, 1.0)) + bed(p - vec2(0.0, 1.0))) * 0.25;
   lit *= mix(clamp(1.0 + (e - avg) * 3.0, 0.84, 1.06), 1.0, heapM);
-  land *= lit;
+  land *= lightCol * lit;
   // ground grain: grass, packed dirt, gravel
   float grain = vnoise(p * 7.0) * 0.55 + vnoise(p * 19.0) * 0.45;
   land *= 0.93 + grain * 0.14;

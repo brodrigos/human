@@ -38,6 +38,10 @@ const GUST_PART = 0.3;
 const SWAY_CALM = 0.028;
 /** Extra sway added at the top of a gust, in radians. */
 const SWAY_GUST = 0.07;
+/** One full day, in milliseconds of real time. */
+const DAY_MS = 8 * 60 * 1000;
+/** Hour of the day at the start of the cycle. */
+const DAY_START = 9;
 
 const GROUND: Record<number, string[]> = {
   [TILE_WATER]: ['#223f4b', '#26464f', '#2a4b54'],
@@ -82,6 +86,38 @@ function mixRgb(a: [number, number, number], b: [number, number, number], t: num
   return `rgb(${Math.round(a[0] + (b[0] - a[0]) * k)},${Math.round(a[1] + (b[1] - a[1]) * k)},${Math.round(
     a[2] + (b[2] - a[2]) * k,
   )})`;
+}
+
+/** Hour forced by `?hora=22`, for tests. Read once: the join rewrites the URL. */
+const FORCED_HOUR = (() => {
+  const raw = new URLSearchParams(location.search).get('hora');
+  return raw === null ? NaN : Number(raw);
+})();
+
+interface DayLight {
+  /** Multiply color and strength over the whole frame. */
+  tint: string;
+  alpha: number;
+  /** Screen strength: lifts the dark side at night. */
+  liftAlpha: number;
+}
+
+/**
+ * Light of the day at `now`. The clock is the wall clock, so every player and
+ * every reload sees the same hour. `?hora=22` freezes it for a test.
+ */
+function dayLight(now: number): DayLight {
+  const hour = Number.isFinite(FORCED_HOUR)
+    ? ((FORCED_HOUR % 24) + 24) % 24
+    : ((now / DAY_MS) * 24 + DAY_START) % 24;
+  const sun = Math.sin(((hour - 6) / 12) * Math.PI);
+  const night = Math.max(0, Math.min(1, -sun / 0.45));
+  const gold = sun >= 0 ? Math.max(0, 1 - sun / 0.5) : 0;
+  return {
+    tint: night > gold ? 'rgb(58,80,132)' : 'rgb(255,150,70)',
+    alpha: Math.max(night * 0.52, gold * 0.4),
+    liftAlpha: night * 0.12,
+  };
 }
 
 function shade(hex: string, amount: number): string {
@@ -765,6 +801,28 @@ export class Renderer {
 
     list.sort((a, b) => a.d - b.d);
     for (const item of list) item.f();
+
+    // ---------- day and night ----------
+    // One sun: the light changes color and strength, never direction, so the
+    // long shadows of the ground and of the trees always agree. The tint goes
+    // under the gameplay markers, so they stay legible at night.
+    const light = dayLight(Date.now());
+    if (light.alpha > 0.004) {
+      g.save();
+      g.globalCompositeOperation = 'multiply';
+      g.globalAlpha = light.alpha;
+      g.fillStyle = light.tint;
+      g.fillRect(0, 0, cw, ch);
+      g.restore();
+    }
+    if (light.liftAlpha > 0.004) {
+      g.save();
+      g.globalCompositeOperation = 'screen';
+      g.globalAlpha = light.liftAlpha;
+      g.fillStyle = 'rgb(26,38,66)';
+      g.fillRect(0, 0, cw, ch);
+      g.restore();
+    }
 
     // ---------- gather progress ----------
     for (const player of this.state.players.values()) {

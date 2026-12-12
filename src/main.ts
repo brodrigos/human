@@ -168,7 +168,10 @@ class Game implements GameRef {
       const name = (nameInput.value.trim() || 'Anonymous').slice(0, 16);
       const room = sanitizeRoom(roomInput.value) || 'colonia';
       localStorage.setItem(NAME_KEY, name);
-      history.replaceState(null, '', `?sala=${encodeURIComponent(room)}`);
+      // Keep the test clock (`?hora=22`) when the join rewrites the address.
+      const hora = new URLSearchParams(location.search).get('hora');
+      const clock = hora === null ? '' : `&hora=${encodeURIComponent(hora)}`;
+      history.replaceState(null, '', `?sala=${encodeURIComponent(room)}${clock}`);
       this.token = getToken();
       document.getElementById('join')?.classList.add('hidden');
       document.getElementById('loading')?.classList.remove('hidden');
