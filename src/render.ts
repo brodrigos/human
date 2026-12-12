@@ -181,6 +181,8 @@ export class Renderer {
   private spriteCache = new Map<string, HTMLCanvasElement>();
   /** On while baking a sprite that must not carry its ground shadow. */
   private noShadow = false;
+  /** Strength of the sun shadow on the ground: 1 by day, 0 at night. */
+  private sunShadow = 1;
   /** Flame of the local torch on screen, set while the player is drawn. */
   private torchAt: { x: number; y: number } | null = null;
   /** Dark layer of the night, with the torch hole and the shadows. */
@@ -778,6 +780,8 @@ export class Renderer {
     // long shadows of the ground and of the trees always agree. At night the
     // frame goes dark and the torch cuts a hole in that dark.
     const light = dayLight();
+    // The sun shadow belongs to the day: at night the torch is the only light.
+    this.sunShadow = Math.max(0, 1 - light.night * 2.2);
     if (light.night > 0.02) {
       this.drawNight(light.night, cw, ch, g);
     } else if (light.alpha > 0.004) {
@@ -901,17 +905,17 @@ export class Renderer {
       if (!tree && !rock) continue;
       near.push({
         x: p.x,
-        y: p.y - 4 * z,
-        rx: (tree ? 20 : rock ? 10 : 6) * z,
-        ry: (tree ? 10 : rock ? 6 : 4) * z,
-        len: (tree ? 0.75 : rock ? 0.5 : 0.35) * r,
+        y: p.y - (tree ? 3 : 2) * z,
+        rx: (tree ? 20 : rock ? 5 : 4) * z,
+        ry: (tree ? 10 : rock ? 3 : 2.5) * z,
+        len: (tree ? 0.75 : rock ? 0.1 : 0.1) * r,
       });
     }
     for (const s of this.state.structures.values()) {
       const p = this.tileScreen(s.x, s.y);
       const dist = Math.hypot(p.x - t.x, p.y - t.y);
       if (dist > r + 24 * z || dist < 2) continue;
-      near.push({ x: p.x, y: p.y - 5 * z, rx: 12 * z, ry: 8 * z, len: 0.55 * r });
+      near.push({ x: p.x, y: p.y - 4 * z, rx: 10 * z, ry: 6 * z, len: 0.4 * r });
     }
     near.sort((a, b) => Math.hypot(a.x - t.x, a.y - t.y) - Math.hypot(b.x - t.x, b.y - t.y));
     const SEG = 12;
@@ -934,10 +938,9 @@ export class Renderer {
           const qx = o.x + Math.cos(a) * o.rx * grow;
           const qy = o.y + Math.sin(a) * o.ry * grow;
           pts.push({ x: qx, y: qy });
-          const dx = qx - t.x;
-          const dy = qy - t.y;
-          const d = Math.hypot(dx, dy) || 1;
-          far.push({ x: qx + (dx / d) * o.len, y: qy + (dy / d) * o.len });
+          // One direction for the whole silhouette: projecting each point on
+          // its own ray makes the far shape twist and the fill cancel out.
+          far.push({ x: qx + (cdx / cd) * o.len, y: qy + (cdy / cd) * o.len });
         }
         dg.globalAlpha = alpha;
         dg.fillStyle = shade;
@@ -1495,8 +1498,10 @@ export class Renderer {
   /** Draws a soft ground shadow for an object. */
   private shadow(sx: number, sy: number, rx: number, ry: number): void {
     if (this.noShadow) return;
+    const a = 0.26 * this.sunShadow;
+    if (a < 0.01) return;
     const g = this.g;
-    g.fillStyle = 'rgba(18,24,14,0.26)';
+    g.fillStyle = `rgba(18,24,14,${a.toFixed(3)})`;
     g.beginPath();
     g.ellipse(sx + rx * 0.3, sy + ry * 0.55, rx, ry, 0, 0, Math.PI * 2);
     g.fill();
@@ -1813,10 +1818,15 @@ export class Renderer {
     }
     // A gust of wind rocks the standing tree around its foot.
     const sway = this.treeSway(tx, ty, look);
-    const spr = this.treeSprite(z, look);
+    // At night the tree drops its baked sun shadow: the torch shadow takes over.
+    const bare = this.sunShadow < 0.5;
+    const spr = this.treeSprite(z, look, bare);
     if (!spr) {
+      const prevNo = this.noShadow;
+      this.noShadow = bare;
       if (!sway) {
         this.drawTree(p, z, false, look);
+        this.noShadow = prevNo;
         return;
       }
       g.save();
@@ -1825,6 +1835,7 @@ export class Renderer {
       g.translate(-p.x, -p.y);
       this.drawTree(p, z, false, look);
       g.restore();
+      this.noShadow = prevNo;
       return;
     }
     if (!sway) {
@@ -2595,10 +2606,13 @@ export class Renderer {
   ): void {
     const g = this.g;
     if (gone) {
-      g.fillStyle = 'rgba(50,48,42,0.22)';
-      g.beginPath();
-      g.ellipse(p.x, p.y + 1 * z, 8 * z, 4 * z, 0, 0, Math.PI * 2);
-      g.fill();
+      // The stump keeps its sun shadow by day only: at night the torch rules.
+      if (this.sunShadow > 0.01) {
+        g.fillStyle = `rgba(50,48,42,${(0.22 * this.sunShadow).toFixed(3)})`;
+        g.beginPath();
+        g.ellipse(p.x, p.y + 1 * z, 8 * z, 4 * z, 0, 0, Math.PI * 2);
+        g.fill();
+      }
       return;
     }
     const r = 12 * z * scale;
@@ -3373,7 +3387,7 @@ export class Renderer {
 
     // ---------- shadow ----------
     const lift = Math.max(0, -bobWalk) / (1.7 * z);
-    g.fillStyle = `rgba(16,20,11,${(0.3 - lift * 0.09).toFixed(3)})`;
+    g.fillStyle = `rgba(16,20,11,${Math.max(0, 0.3 * this.sunShadow - lift * 0.09).toFixed(3)})`;
     g.beginPath();
     g.ellipse(p.x + 2 * z, p.y + 2 * z, (9 - lift) * z, (4.2 - lift * 0.5) * z, 0, 0, Math.PI * 2);
     g.fill();
