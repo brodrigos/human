@@ -10,6 +10,14 @@ import type {
 } from '../shared/types.ts';
 import { generateWorld } from '../shared/worldgen.ts';
 
+/** A tree that was just cut, with the moment it happened. */
+export interface TreeCut {
+  id: number;
+  x: number;
+  y: number;
+  at: number;
+}
+
 export class ClientState {
   youId = '';
   roomId = '';
@@ -39,6 +47,8 @@ export class ClientState {
   nextChatId = 1;
   /** Last time anything visual changed (for the HUD). */
   revision = 0;
+  /** Trees cut since the renderer last looked, for the falling animation. */
+  treeCuts: TreeCut[] = [];
 
   applyWelcome(m: WelcomeMsg): void {
     this.youId = m.youId;
@@ -69,7 +79,18 @@ export class ClientState {
   applyTick(m: TickMsg): void {
     if (m.world) this.applyWorld(m.world);
     if (m.players) this.players = new Map(m.players.map((p) => [p.id, p]));
-    if (m.nodes) for (const n of m.nodes) this.nodes.set(n.id, n);
+    if (m.nodes)
+      for (const n of m.nodes) {
+        const prev = this.nodes.get(n.id);
+        // A tree that was standing and is now gone was just cut. The renderer
+        // turns this into a short fall; the cut time comes from here, so the
+        // half second is real even when the game runs slow.
+        if (prev && !prev.gone && n.gone && n.type === 'tree') {
+          this.treeCuts.push({ id: n.id, x: n.x, y: n.y, at: performance.now() });
+          if (this.treeCuts.length > 64) this.treeCuts.shift();
+        }
+        this.nodes.set(n.id, n);
+      }
     if (m.terrain?.length) {
       for (const e of m.terrain) {
         this.heights[e.i] = e.h;

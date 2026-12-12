@@ -22,6 +22,8 @@ const HH = TILE_H / 2;
 /** Sprite canvas of a tree, in CSS px at zoom 1. The tree stands at its foot. */
 const SPR_W = 132;
 const SPR_H = 200;
+/** Length of the fall of a cut tree, in milliseconds of real time. */
+const FALL_MS = 500;
 
 const GROUND: Record<number, string[]> = {
   [TILE_WATER]: ['#223f4b', '#26464f', '#2a4b54'],
@@ -87,6 +89,18 @@ interface RPoint {
   y: number;
 }
 
+/** How a falling tree is drawn right now. */
+interface FallPose {
+  angle: number;
+  alpha: number;
+}
+
+/** The fall of one tree: when it started and which side it tips to. */
+interface Falling {
+  at: number;
+  dir: number;
+}
+
 /** What the drawing needs from one tree tile. */
 interface TreeLook {
   /** 0 oak, 1 birch, 2 pine, 3 palm, 4 bush, 5 tall. */
@@ -118,6 +132,8 @@ export class Renderer {
   private cx = 0;
   private cy = 0;
   time = 0;
+  /** Trees falling right now: id -> cut time and side. */
+  private treeFalls = new Map<number, Falling>();
   camera = { x: 48, y: 48, zoom: 1.15, pitch: 1 };
   /** View rotation in 90° steps: 0..3. */
   private rot = 0;
@@ -590,6 +606,7 @@ export class Renderer {
     type Drawable = { d: number; f: () => void };
     const list: Drawable[] = [];
     const margin = 130;
+    this.syncTreeFalls();
 
     for (const n of this.state.nodes.values()) {
       const p = this.tileScreen(n.x, n.y);
@@ -602,7 +619,11 @@ export class Renderer {
       // World coordinates, not grid coordinates: the map grows and the grid
       // corner moves, but a tree must keep the same species and size.
       const seed = hashTile(this.state.ox + n.x, this.state.oy + n.y, 11);
-      list.push({ d: this.depthAt(n.x, n.y) + 0.9, f: () => this.drawNode(n.x, n.y, n.type, n.gone, seed) });
+      const fall = n.gone && n.type === 'tree' ? this.treeFall(n.id) : null;
+      list.push({
+        d: this.depthAt(n.x, n.y) + 0.9,
+        f: () => this.drawNode(n.x, n.y, n.type, n.gone, seed, fall),
+      });
     }
 
     for (const s of this.state.structures.values()) {
@@ -1250,13 +1271,20 @@ export class Renderer {
     g.fill();
   }
 
-  private drawNode(tx: number, ty: number, type: string, gone: boolean, seed: number): void {
+  private drawNode(
+    tx: number,
+    ty: number,
+    type: string,
+    gone: boolean,
+    seed: number,
+    fall?: FallPose | null,
+  ): void {
     const g = this.g;
     const z = this.camera.zoom;
     const p = this.tileScreen(tx, ty);
     switch (type) {
       case 'tree':
-        this.drawTreeSprite(p, z, gone, this.treeLook(tx, ty));
+        this.drawTreeSprite(p, z, gone, this.treeLook(tx, ty), fall);
         break;
       case 'stone':
         this.drawRock(p, z, gone, ['#8f8c82', '#a19e93', '#6f6d63'], seed, 0.7);
@@ -1382,16 +1410,41 @@ export class Renderer {
   }
 
   /**
-   * A tree from the sprite cache. Every tree with the same look shares one
-   * baked sprite, so a closed wood of 300 pines costs far less to draw.
+   * Turns the cuts from the state into falls. The state reports each cut once,
+   * so nothing scans the whole map every frame, and a cut that happened while
+   * the tab was hidden is dropped instead of playing late.
    */
-  private drawTreeSprite(p: RPoint, z: number, gone: boolean, look: TreeLook): void {
-    const g = this.g;
-    if (gone) {
-      this.drawTree(p, z, true, look);
-      return;
+  private syncTreeFalls(): void {
+    const now = performance.now();
+    for (const [id, f] of this.treeFalls) if (now - f.at >= FALL_MS) this.treeFalls.delete(id);
+    for (const c of this.state.treeCuts) {
+      if (now - c.at >= FALL_MS) continue;
+      // The side is fixed per tree, so a wood does not fall in one pattern.
+      this.treeFalls.set(c.id, { at: c.at, dir: hashTile(c.x, c.y, 71) < 0.5 ? -1 : 1 });
     }
-    // Baked at a rounded zoom: the camera steps, it does not creep by pixels.
+    this.state.treeCuts = [];
+  }
+
+  /**
+   * Angle and opacity of a falling tree, or null when the fall is over. The
+   * tree speeds up as it goes, like a real fall, and takes half a second.
+   */
+  private treeFall(id: number): FallPose | null {
+    const f = this.treeFalls.get(id);
+    if (!f) return null;
+    const k = (performance.now() - f.at) / FALL_MS;
+    if (k >= 1) return null;
+    const angle = f.dir * 1.45 * k * k;
+    const alpha = k < 0.85 ? 1 : 1 - (k - 0.85) / 0.15;
+    return { angle, alpha };
+  }
+
+  /**
+   * A tree sprite baked at a rounded zoom. The camera steps, it does not creep
+   * by pixels; every tree with the same look shares one canvas. The foot of
+   * the tree sits at (SPR_W/2, SPR_H-9) inside it.
+   */
+  private treeSprite(z: number, look: TreeLook): { canvas: HTMLCanvasElement; zb: number } | null {
     const zb = Math.round(z * 20) / 20;
     const sdpr = Math.min(this.dpr, 1.25);
     const key = `${look.kind}|${look.variant}|${look.sizeCls}|${look.band}|${zb.toFixed(2)}|${sdpr.toFixed(2)}`;
@@ -1404,10 +1457,7 @@ export class Renderer {
       c.width = cw;
       c.height = ch;
       const ctx = c.getContext('2d');
-      if (!ctx) {
-        this.drawTree(p, z, false, look);
-        return;
-      }
+      if (!ctx) return null;
       ctx.setTransform(sdpr, 0, 0, sdpr, 0, 0);
       const prev = this.g;
       this.g = ctx;
@@ -1416,7 +1466,61 @@ export class Renderer {
       this.spriteCache.set(key, c);
       spr = c;
     }
-    g.drawImage(spr, p.x - (SPR_W * zb) / 2, p.y - (SPR_H - 9) * zb, SPR_W * zb, SPR_H * zb);
+    return { canvas: spr, zb };
+  }
+
+  /**
+   * A tree from the sprite cache. A tree that was just cut leaves the stump
+   * and the sprite tips over around its foot, then vanishes. The falling tree
+   * uses the same baked sprite as the standing one, so it does not change size
+   * on the first frame.
+   */
+  private drawTreeSprite(
+    p: RPoint,
+    z: number,
+    gone: boolean,
+    look: TreeLook,
+    fall?: FallPose | null,
+  ): void {
+    const g = this.g;
+    if (fall) {
+      this.drawTree(p, z, true, look);
+      const spr = this.treeSprite(z, look);
+      g.save();
+      g.globalAlpha = fall.alpha;
+      g.translate(p.x, p.y);
+      g.rotate(fall.angle);
+      g.translate(-p.x, -p.y);
+      if (spr) {
+        g.drawImage(
+          spr.canvas,
+          p.x - (SPR_W * spr.zb) / 2,
+          p.y - (SPR_H - 9) * spr.zb,
+          SPR_W * spr.zb,
+          SPR_H * spr.zb,
+        );
+      } else {
+        this.drawTree(p, z, false, look);
+      }
+      g.restore();
+      return;
+    }
+    if (gone) {
+      this.drawTree(p, z, true, look);
+      return;
+    }
+    const spr = this.treeSprite(z, look);
+    if (!spr) {
+      this.drawTree(p, z, false, look);
+      return;
+    }
+    g.drawImage(
+      spr.canvas,
+      p.x - (SPR_W * spr.zb) / 2,
+      p.y - (SPR_H - 9) * spr.zb,
+      SPR_W * spr.zb,
+      SPR_H * spr.zb,
+    );
   }
 
   /** One piece of scenery: no collision, nothing to gather. */

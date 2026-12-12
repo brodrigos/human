@@ -2,7 +2,7 @@
 
 Co-op top-down sandbox: one shared map, a few friends, and almost nothing in your hands. The server owns the world; everyone plays in the same persistent room, gathers resources, crafts tools, builds a base, and digs the ground looking for ore.
 
-Work in progress (v0.1.15). The first phase goes up to copper.
+Work in progress (v0.1.16). The first phase goes up to copper.
 
 ![player digging near coal seams](docs/captura.png)
 
@@ -184,6 +184,7 @@ The server has the last word: the client only asks for actions and draws the sta
 
 ## Versions
 
+- **v0.1.16** — a cut tree now falls: the trunk and crown tip over in half a second and then vanish, leaving the stump. The side of the fall is fixed per tree.
 - **v0.1.15** — trees are much bigger and grow in woods: closed pine woods, old mixed woods and thin stands, with palms on the sand. A placed dirt block lifts the ground, so you can stand on it.
 - **v0.1.14** — the fill tool now works on open grass: it drops a dirt block, up to 2 high. Dig a block to get the soil back.
 - **v0.1.13** — the grass blades on the rim are gone. The edge is soil and loose earth only.
